@@ -79,14 +79,9 @@ jobs:
         env:
           MANIFEST_GZ_B64: ${{ inputs.manifest_gz_b64 }}
         run: |
-          python3 -c "
-import gzip, base64, os, sys
-b64 = os.environ['MANIFEST_GZ_B64']
-data = gzip.decompress(base64.b64decode(b64))
-with open('project/manifest.json', 'wb') as f:
-    f.write(data)
-print('decoded project/manifest.json (%d bytes)' % len(data))
-"
+          set +x
+          printf '%s' "$MANIFEST_GZ_B64" | base64 -d | gzip -d > project/manifest.json
+          echo "decoded project/manifest.json ($(wc -c < project/manifest.json) bytes)"
 
       - name: Set render settings by quality
         shell: bash
