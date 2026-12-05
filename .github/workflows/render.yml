@@ -80,6 +80,7 @@ jobs:
           MANIFEST_GZ_B64: ${{ inputs.manifest_gz_b64 }}
         run: |
           set +x
+          mkdir -p project
           printf '%s' "$MANIFEST_GZ_B64" | base64 -d | gzip -d > project/manifest.json
           echo "decoded project/manifest.json ($(wc -c < project/manifest.json) bytes)"
 
