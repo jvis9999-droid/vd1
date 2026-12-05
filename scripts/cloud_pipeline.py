@@ -552,7 +552,12 @@ def prepare(api_keys=None):
         "totalFrames": cursor,
     }
     if full_audio:
-        synced_manifest["audioFile"] = str(full_audio.relative_to(ROOT))
+        # Store audioFile relative to public/ (what staticFile() resolves from),
+        # not relative to project root.
+        audio_rel = str(full_audio.relative_to(ROOT))
+        if audio_rel.startswith("public/"):
+            audio_rel = audio_rel[len("public/"):]
+        synced_manifest["audioFile"] = audio_rel
     SYNCED.write_text(json.dumps(synced_manifest, indent=2))
     log(f"Wrote build/synced_manifest.json — {len(synced_scenes)} scenes, {cursor} frames total")
 
