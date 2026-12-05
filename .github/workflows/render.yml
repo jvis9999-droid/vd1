@@ -147,12 +147,15 @@ jobs:
         working-directory: remotion-template
         run: npx remotion bundle src/index.ts --out-dir build/bundle
 
-      - name: Copy static assets into bundle
+      - name: Copy static assets into bundle and public/
         run: |
           mkdir -p build/bundle/public
           cp -r public/assets build/bundle/public/assets 2>/dev/null || true
           cp -r public/build build/bundle/public/build 2>/dev/null || true
           cp public/* build/bundle/public/ 2>/dev/null || true
+          # staticFile() resolves from remotion-template/public/ at render time
+          mkdir -p remotion-template/public/assets
+          cp -r public/assets/* remotion-template/public/assets/ 2>/dev/null || true
 
       - name: Render ${{ env.LABEL }} (single cached runner)
         working-directory: remotion-template

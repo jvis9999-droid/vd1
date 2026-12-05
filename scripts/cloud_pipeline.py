@@ -517,6 +517,28 @@ def prepare(api_keys=None):
         print(res.stderr, end="")
         raise RuntimeError(f"build_audio.py failed (exit {res.returncode})")
 
+    # Concatenate all per-scene narration into a single full_narration.mp3 so
+    # MainDoc.tsx can play one continuous <Audio> track in sync with scenes.
+    audio_files = [ASSETS / f"{s.get('id', f'scene-{i+1}')}.mp3" for i, s in enumerate(synced_scenes)]
+    existing_audio = [str(a) for a in audio_files if a.exists()]
+    if existing_audio:
+        concat_list = BUILD_DIR / "audio_concat.txt"
+        with open(concat_list, "w") as f:
+            for af in existing_audio:
+                f.write(f"file '{af}'\n")
+        full_audio = ASSETS / "full_narration.mp3"
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-f", "concat", "-safe", "0",
+                "-i", str(concat_list), "-c", "copy", str(full_audio),
+            ],
+            check=True, capture_output=True,
+        )
+        log(f"Concatenated {len(existing_audio)} audio files -> {full_audio}")
+    else:
+        full_audio = None
+        log("No per-scene audio files found; skipping concatenation")
+
     # c) Re-read the audio-synced manifest and write build/synced_manifest.json.
     manifest = json.loads(MANIFEST.read_text())
     synced_scenes = manifest.get("scenes", [])
@@ -529,6 +551,8 @@ def prepare(api_keys=None):
         "scenes": synced_scenes,
         "totalFrames": cursor,
     }
+    if full_audio:
+        synced_manifest["audioFile"] = str(full_audio.relative_to(ROOT))
     SYNCED.write_text(json.dumps(synced_manifest, indent=2))
     log(f"Wrote build/synced_manifest.json — {len(synced_scenes)} scenes, {cursor} frames total")
 

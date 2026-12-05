@@ -8,6 +8,9 @@ import {
   Spring,
   Transition,
 } from "remotion";
+import { InteractiveMapPin } from "./components/InteractiveMapPin";
+import { AnimatedBarChart } from "./components/AnimatedBarChart";
+import { LegalDocHighlight } from "./components/LegalDocHighlight";
 import { TransitionSeries } from "@remotion/transitions";
 import { fade } from "@remotion/transitions/fade";
 import { slide } from "@remotion/transitions/slide";
@@ -1083,6 +1086,9 @@ const components: Record<string, React.FC<Scene & { theme: ThemeCtx }>> = {
   RadialGauge,
   NodeFlow,
   KineticQuoteCard,
+  InteractiveMapPin,
+  AnimatedBarChart,
+  LegalDocHighlight,
   QrFullScreenCard,
 };
 
@@ -1115,7 +1121,7 @@ const resolveMedia = (s: Scene): Scene => {
 
 export const MainDoc = () => (
   <>
-    <Audio src={staticFile("/part1.mp3")} />
+    <Audio src={staticFile(`/${manifest.audioFile || 'part1.mp3'}`)} />
     <TransitionSeries durationInFrames={totalFrames}>
       {manifest.scenes.map((s, i) => {
       const Comp = components[s.component];
