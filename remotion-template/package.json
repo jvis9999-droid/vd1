@@ -1,0 +1,21 @@
+{
+  "name": "property-disaster-remotion",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "remotion dev",
+    "build": "remotion build"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.548",
+    "@remotion/studio": "^4.0.548",
+    "@remotion/transitions": "^4.0.548",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "remotion": "^4.0.548"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.0.2"
+  }
+}

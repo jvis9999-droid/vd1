@@ -1,0 +1,641 @@
+#!/usr/bin/env python3
+"""
+stickman animate cloud — cloud pipeline
+Zero-local-render: runs only on GitHub Actions.
+Modes:
+  prepare  — Gemini scene director pass + rate-limited TTS + exact audio sync -> build/synced_manifest.json
+  concat   — ffmpeg -c copy stitch of build/chunk_0.mp4..build/chunk_3.mp4 -> build/final_video.mp4
+"""
+
+import base64
+import json
+import mimetypes
+import os
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = ROOT / "project" / "manifest.json"
+SCHEMA = ROOT / "templates" / "manifest_schema.json"
+SYNCED = ROOT / "build" / "synced_manifest.json"
+BUILD_DIR = ROOT / "build"
+BUILD_IMG_DIR = ROOT / "public" / "build"
+ASSETS = ROOT / "public" / "assets"
+
+FPS = 30
+WORDS_LIMIT = 18
+PAUSE_SEC = 0.12
+TTS_SLEEP = 1.5
+TTS_MAX_RETRIES = 3
+TTS_MODEL = "gemini-2.5-flash-preview-tts"
+DIRECTOR_MODEL = "gemini-2.5-flash"
+VISION_MODEL = "gemini-2.5-flash"
+GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models/{}:streamGenerateContent?key={}"
+WIKIMEDIA_API = "https://commons.wikimedia.org/w/api.php"
+MIN_IMAGE_WIDTH = 1280
+VISION_MIN_SCORE = 7
+VISION_MAX_FALLBACKS = 3
+
+
+def log(msg):
+    print(f"[pipeline] {msg}", flush=True)
+
+
+def gemini_api_keys():
+    """Return ordered Gemini API keys for rotation: GEMINI_API_KEY_1/2/3, then GEMINI_API_KEY."""
+    keys = []
+    for i in (1, 2, 3):
+        k = os.environ.get(f"GEMINI_API_KEY_{i}")
+        if k:
+            keys.append(k)
+    if not keys and os.environ.get("GEMINI_API_KEY"):
+        keys.append(os.environ["GEMINI_API_KEY"])
+    return keys
+
+
+def has_gemini_key():
+    return len(gemini_api_keys()) > 0
+
+
+def scenes_already_structured(scenes):
+    """True if scenes already carry frame/audio structure (skip Gemini director pass)."""
+    if not scenes:
+        return False
+    return all(
+        s.get("audioFile") or s.get("startFrame") is not None
+        for s in scenes
+    )
+
+
+def gemini_call(model, contents, response_mime_type=None, api_keys=None):
+    keys = api_keys or gemini_api_keys()
+    if not keys:
+        raise RuntimeError(
+            "no Gemini API keys configured (set GEMINI_API_KEY_1/2/3 or GEMINI_API_KEY)"
+        )
+    last_err = None
+    for attempt in range(len(keys) * 3):
+        key = keys[attempt % len(keys)]
+        url = GEMINI_BASE.format(model, key)
+        body = {"contents": contents}
+        if response_mime_type:
+            body["generationConfig"] = {"responseMimeType": response_mime_type}
+        data = json.dumps(body).encode("utf-8")
+        req = urllib.request.Request(
+            url, data=data, headers={"Content-Type": "application/json"}
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                return resp.read().decode("utf-8")
+        except Exception as e:
+            last_err = e
+            msg = str(e)
+            if "429" in msg and attempt < len(keys) * 3 - 1:
+                log(f"Gemini 429 on key index {attempt % len(keys)}, rotating")
+                time.sleep(1)
+                continue
+            raise
+    raise RuntimeError(f"Gemini call failed after key rotation: {last_err}")
+
+
+def tts_audio(scene, api_key):
+    """Generate PCM via gemini-2.5-flash-preview-tts, retry on 429.
+    Falls back to edge-tts (en-US-AndrewNeural) on any HTTP error, 429 rate
+    limit, timeout, or empty audio so prepare NEVER fails to produce a wav."""
+    text = scene["sentence"]
+    voice = scene.get("voice", "Puck")
+
+    # 1) Primary: Gemini TTS
+    contents = {
+        "parts": [{"text": text}],
+    }
+    config = {
+        "responseMimeType": "audio/L16",
+        "speechConfig": {
+            "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}
+        },
+    }
+    body = {"contents": [contents], "generationConfig": config}
+    data = json.dumps(body).encode("utf-8")
+
+    last_err = None
+    for attempt in range(1, TTS_MAX_RETRIES + 1):
+        try:
+            req = urllib.request.Request(
+                GEMINI_BASE.format(TTS_MODEL, api_key),
+                data=data,
+                headers={"Content-Type": "application/json"},
+            )
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                pcm = resp.read()
+            if pcm:
+                return pcm
+            last_err = RuntimeError("Gemini TTS returned empty audio")
+        except Exception as e:
+            last_err = e
+            msg = str(e)
+            if "429" in msg and attempt < TTS_MAX_RETRIES:
+                wait = 2 * attempt
+                log(f"TTS 429 on scene {scene['id']}, retry {attempt}/{TTS_MAX_RETRIES} in {wait}s")
+                time.sleep(wait)
+                continue
+            break  # fall through to edge-tts fallback
+
+    # 2) Fallback: edge-tts -> MP3 -> ffmpeg -> PCM WAV
+    log(f"Gemini TTS unavailable for scene {scene['id']} ({last_err}); using edge-tts fallback (en-US-AndrewNeural)")
+    return _edge_tts_pcm(text)
+
+
+def _edge_tts_pcm(text, voice="en-US-AndrewNeural"):
+    """Synthesize text to raw PCM (24000 Hz mono) via edge-tts + ffmpeg."""
+    import tempfile
+    import os
+
+    tmp_dir = tempfile.mkdtemp()
+    mp3_path = os.path.join(tmp_dir, "tts.mp3")
+    wav_path = os.path.join(tmp_dir, "tts.wav")
+    try:
+        subprocess.run(
+            ["edge-tts", "--voice", voice, "--text", text, "--write-media", mp3_path],
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["ffmpeg", "-y", "-i", mp3_path, "-ar", "24000", "-ac", "1", wav_path],
+            check=True,
+            capture_output=True,
+        )
+        with open(wav_path, "rb") as f:
+            wav_bytes = f.read()
+    finally:
+        for p in (mp3_path, wav_path):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+        try:
+            os.rmdir(tmp_dir)
+        except OSError:
+            pass
+    # Strip the 44-byte WAV header to yield raw PCM (matches Gemini audio/L16).
+    return wav_bytes[44:] if len(wav_bytes) > 44 else wav_bytes
+
+
+def pcm_to_wav(pcm, wav_path):
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-f", "s16le",
+            "-ar", "24000", "-ac", "1",
+            "-i", "pipe:0",
+            "-ar", "24000",
+            str(wav_path),
+        ],
+        input=pcm,
+        check=True,
+        capture_output=True,
+    )
+
+
+def wav_duration(wav_path):
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=noprint_wrappers=1:nokey=1", str(wav_path)],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    return float(out)
+
+
+def http_get_json(url, params=None, timeout=60):
+    query = urllib.parse.urlencode(params or {})
+    full = f"{url}?{query}" if params else url
+    req = urllib.request.Request(
+        full, headers={"User-Agent": "stickman-animate-cloud/1.0 (contact@example.com)"}
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def wikimedia_search(query, limit=10):
+    """Search Wikimedia Commons for landscape images matching query."""
+    try:
+        data = http_get_json(
+            WIKIMEDIA_API,
+            {
+                "action": "query",
+                "list": "search",
+                "srsearch": query,
+                "srnamespace": 6,  # File namespace
+                "srlimit": limit,
+                "format": "json",
+            },
+        )
+        return data.get("query", {}).get("search", [])
+    except Exception as e:
+        log(f"Wikimedia search failed for '{query}': {e}")
+        return []
+
+
+def wikimedia_image_info(titles):
+    """Get direct URL + dimensions for Wikimedia file titles."""
+    if not titles:
+        return []
+    pipe = "|".join(titles)
+    try:
+        data = http_get_json(
+            WIKIMEDIA_API,
+            {
+                "action": "query",
+                "titles": pipe,
+                "prop": "imageinfo",
+                "iiprop": "url|size|extmetadata",
+                "iiurlwidth": 1600,
+                "format": "json",
+            },
+        )
+        out = []
+        for page in data.get("query", {}).get("pages", {}).values():
+            for ii in page.get("imageinfo", []):
+                out.append(
+                    {
+                        "url": ii.get("thumburl") or ii.get("url"),
+                        "width": ii.get("width", 0),
+                        "height": ii.get("height", 0),
+                        "title": page.get("title", ""),
+                    }
+                )
+        return out
+    except Exception as e:
+        log(f"Wikimedia imageinfo failed: {e}")
+        return []
+
+
+def fetch_best_image(query, api_key):
+    """Fetch the top landscape image (width >= 1280) for a query via Wikimedia Commons."""
+    results = wikimedia_search(query)
+    titles = [r["title"] for r in results if r.get("title")]
+    infos = wikimedia_image_info(titles)
+    # Filter landscape, wide enough
+    candidates = [
+        i
+        for i in infos
+        if i.get("url")
+        and i.get("width", 0) >= MIN_IMAGE_WIDTH
+        and i.get("height", 0) > 0
+        and i["width"] >= i["height"]
+    ]
+    if not candidates:
+        return None
+    # Pick the widest candidate
+    candidates.sort(key=lambda i: i["width"], reverse=True)
+    top = candidates[0]
+    try:
+        req = urllib.request.Request(
+            top["url"],
+            headers={"User-Agent": "stickman-animate-cloud/1.0 (contact@example.com)"},
+        )
+        with urllib.request.urlopen(req, timeout=90) as resp:
+            return resp.read()
+    except Exception as e:
+        log(f"Image download failed for '{query}': {e}")
+        return None
+
+
+def image_to_data_uri(image_bytes):
+    ext = mimetypes.guess_extension("image/jpeg") or ".jpg"
+    mime = "image/jpeg"
+    b64 = base64.b64encode(image_bytes).decode("utf-8")
+    return f"data:{mime};base64,{b64}"
+
+
+def verify_image_relevance(image_bytes, query, api_key):
+    """Gemini 2.5 Flash Vision: score relevance 0-10. True if >= VISION_MIN_SCORE."""
+    data_uri = image_to_data_uri(image_bytes)
+    prompt = (
+        f"You are a strict editorial image checker for a stickman finance animation. "
+        f"The scene is about: '{query}'. "
+        f"Rate this image's visual relevance to that topic from 0 to 10. "
+        f"Return ONLY a single integer 0-10, no other text."
+    )
+    body = {
+        "contents": [
+            {
+                "parts": [
+                    {"text": prompt},
+                    {"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(image_bytes).decode("utf-8")}},
+                ]
+            }
+        ]
+    }
+    try:
+        raw = gemini_call(VISION_MODEL, [body["contents"][0]], api_key=api_key)
+        score = int("".join(c for c in raw.strip() if c.isdigit()) or "0")
+        return score >= VISION_MIN_SCORE
+    except Exception as e:
+        log(f"Vision verification failed: {e}")
+        return False
+
+
+def save_reference_image(image_bytes, idx):
+    """Save image bytes to public/build/img_XXXX.jpg and return path relative to ROOT."""
+    BUILD_IMG_DIR.mkdir(parents=True, exist_ok=True)
+    fname = f"img_{idx:04d}.jpg"
+    fpath = BUILD_IMG_DIR / fname
+    fpath.write_bytes(image_bytes)
+    return str(fpath.relative_to(ROOT))
+
+
+def svg_cartoon_fallback(prompt, idx):
+    """Detailed multi-layered SVG cartoon backdrop fallback when image generation is offline."""
+    width, height = 1920, 1080
+    # Pick a warm editorial base color from the prompt
+    base = "#EFE3CD"
+    if "trading" in prompt.lower() or "wall street" in prompt.lower():
+        base = "#D8D8D8"
+    if "vault" in prompt.lower() or "bank" in prompt.lower():
+        base = "#D4C7A8"
+    if "easel" in prompt.lower() or "stage" in prompt.lower():
+        base = "#D8C3A5"
+    svg = f"""<svg width="{width}" height="{height}" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="vignette" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#18181B" stop-opacity="0.18"/>
+    </linearGradient>
+  </defs>
+  <rect width="{width}" height="{height}" fill="{base}"/>
+  <rect width="{width}" height="700" fill="#F5EFDA" opacity="0.6"/>
+  <rect x="0" y="700" width="{width}" height="380" fill="#8B5A2B"/>
+  <rect x="100" y="120" width="700" height="420" fill="#FFFFFF" stroke="#18181B" stroke-width="6"/>
+  <rect x="140" y="140" width="640" height="380" fill="#FAF7F0"/>
+  <rect x="850" y="120" width="970" height="420" fill="#FFFFFF" stroke="#18181B" stroke-width="6"/>
+  <rect x="870" y="140" width="910" height="380" fill="#FAF7F0"/>
+  <text x="960" y="560" font-size="40" fill="#18181B" font-family="Georgia,serif" text-anchor="middle" font-weight="bold">Paper Billions Editorial Background</text>
+  <rect width="{width}" height="{height}" fill="url(#vignette)"/>
+</svg>"""
+    ASSETS.mkdir(parents=True, exist_ok=True)
+    fname = f"bg-scene-{idx:02d}.png"
+    fpath = ASSETS / fname
+    fpath.write_text(svg)
+    return str(fpath.relative_to(ROOT))
+
+
+def generate_bg_image(prompt, api_key, idx):
+    """Generate a rich 16:9 flat-vector cartoon backdrop via Google's image generation endpoint.
+    Returns path relative to ROOT (public/assets/bg-scene-N.png) or an SVG fallback.
+    Never raises: on any failure, falls back to the local SVG cartoon backdrop."""
+    try:
+        ASSETS.mkdir(parents=True, exist_ok=True)
+        fname = f"bg-scene-{idx:02d}.png"
+        fpath = ASSETS / fname
+
+        # Try imagen-3.0-generate-002 predict endpoint
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key={api_key}"
+            body = {
+                "instances": [{"prompt": prompt}],
+                "parameters": {
+                    "sampleCount": 1,
+                    "aspectRatio": "16:9",
+                    "safetySetting": [{"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_LOW_AND_ABOVE"}],
+                },
+            }
+            data = json.dumps(body).encode("utf-8")
+            req = urllib.request.Request(
+                url, data=data, headers={"Content-Type": "application/json"}
+            )
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                raw = json.loads(resp.read().decode("utf-8"))
+            predictions = raw.get("predictions", []) if isinstance(raw, dict) else []
+            if predictions:
+                b64 = predictions[0].get("bytesBase64Encoded") or predictions[0].get("imageBytesBase64")
+                if b64:
+                    fpath.write_bytes(base64.b64decode(b64))
+                    return str(fpath.relative_to(ROOT))
+        except Exception as e:
+            log(f"Image generation endpoint failed for scene {idx}: {e}")
+
+        # Fallback: detailed multi-layered SVG cartoon backdrop
+        return svg_cartoon_fallback(prompt, idx)
+    except Exception as e:
+        log(f"Backdrop generation failed entirely for scene {idx}: {e}")
+        # Last-resort fallback: write a minimal solid-color SVG
+        try:
+            ASSETS.mkdir(parents=True, exist_ok=True)
+            fname = f"bg-scene-{idx:02d}.png"
+            fpath = ASSETS / fname
+            fpath.write_text(f'<svg width="1920" height="1080" xmlns="http://www.w3.org/2000/svg"><rect width="1920" height="1080" fill="#FAF7F0"/></svg>')
+            return f"public/assets/{fname}"
+        except Exception:
+            return None
+
+
+def refine_scenes_with_gemini(manifest, api_keys=None):
+    """Gemini 2.5 Flash cloud validator: polishes poses, charts, and SFX.
+
+    Splits >18-word sentences into two 5s scenes, matches stickman poses/expressions
+    to line emotion, prevents consecutive duplicate layouts, and assigns accurate sfx.
+    Returns the refined manifest dict. Raises on any API failure so the caller
+    can fall back to the local project/manifest.json.
+    """
+    prompt = (
+        "You are a cloud scene director for a stickman finance animation. "
+        "Audit this manifest JSON and apply the Viral Script & Storyboard Standard. "
+        f"1) Every sentence must be under {WORDS_LIMIT} words; split any >18-word sentence into two 5s scenes. "
+        "2) Fact-check any dollar figures, percentages, or company claims; correct or soften dubious numbers. "
+        "3) Match stickman poses/expressions to line emotion. "
+        "4) Prevent consecutive duplicate layouts. "
+        "5) Assign accurate sfx from: pop, whoosh, ding, pen_draw, thud. "
+        "6) Keep templates stickman_scene / qr_midroll / qr_endcard. "
+        "7) Add pattern_interrupt (character_callout / chart_focus / split_comparison / dialogue_banter) "
+        "every 45–60s of cumulative runtime. "
+        "8) On key historical or company scenes where a real photo/chart cutout would help, "
+        'add a "bg_image_query" field: a short Wikimedia Commons / Pixabay-safe search query '
+        '(e.g. "New York Stock Exchange trading floor", "Apple headquarters"). '
+        "Return ONLY valid JSON matching the input schema, no markdown fences.\n\n"
+        f"INPUT:\n{json.dumps(manifest, indent=2)}"
+    )
+    raw = gemini_call(DIRECTOR_MODEL, [{"parts": [{"text": prompt}]}],
+                      response_mime_type="application/json", api_keys=api_keys)
+    # Strip potential fences
+    raw = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+    return json.loads(raw)
+
+
+def prepare(api_keys=None):
+    """Build synced_manifest.json.
+
+    Audio is delegated to scripts/build_audio.py (edge-tts default, ai-studio,
+    or custom). The Gemini director pass is optional: skipped when no Gemini
+    key is configured or when project/manifest.json already has structured
+    scenes, in which case we fall straight through to build_audio.py.
+    """
+    api_keys = api_keys or gemini_api_keys()
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
+    ASSETS.mkdir(parents=True, exist_ok=True)
+
+    manifest = json.loads(MANIFEST.read_text())
+
+    # a) Optional Cloud Scene Director pass (Gemini). Skipped when no Gemini key
+    #    is configured or when project/manifest.json already has structured
+    #    scenes; falls back to local project/manifest.json scenes.
+    scenes = manifest.get("scenes", [])
+    if api_keys and not scenes_already_structured(scenes):
+        log("Running Cloud Scene Director pass (gemini-2.5-flash)")
+        try:
+            refined = refine_scenes_with_gemini(manifest, api_keys)
+            scenes = refined.get("scenes", scenes)
+            manifest["scenes"] = scenes
+            log("Gemini director pass applied successfully")
+        except Exception as e:
+            import traceback
+            log(f"Gemini director pass failed ({e}); using local project/manifest.json scenes")
+            traceback.print_exc()
+            scenes = manifest.get("scenes", [])
+    else:
+        reason = "no Gemini API key configured" if not api_keys else "scenes already structured"
+        log(f"Skipping Gemini director pass ({reason}); using local project/manifest.json scenes")
+
+    # Persist (possibly refined) scenes so build_audio.py reads the current scene list.
+    MANIFEST.write_text(json.dumps(manifest, indent=2))
+
+    # b) Audio generation via scripts/build_audio.py (edge-tts default).
+    #    Generates public/assets/<scene-id>.mp3 + .vtt and updates
+    #    project/manifest.json with audioFile, startFrame, durationInFrames.
+    log("Generating audio via scripts/build_audio.py")
+    build_audio = ROOT / "scripts" / "build_audio.py"
+    res = subprocess.run(
+        [sys.executable, str(build_audio)],
+        capture_output=True, text=True,
+    )
+    if res.stdout:
+        print(res.stdout, end="")
+    if res.returncode != 0:
+        print(res.stderr, end="")
+        raise RuntimeError(f"build_audio.py failed (exit {res.returncode})")
+
+    # c) Re-read the audio-synced manifest and write build/synced_manifest.json.
+    manifest = json.loads(MANIFEST.read_text())
+    synced_scenes = manifest.get("scenes", [])
+    cursor = int(manifest.get("totalFrames") or 0)
+    if cursor == 0 and synced_scenes:
+        cursor = sum(int(s.get("durationInFrames", 0)) for s in synced_scenes)
+
+    synced_manifest = {
+        **manifest,
+        "scenes": synced_scenes,
+        "totalFrames": cursor,
+    }
+    SYNCED.write_text(json.dumps(synced_manifest, indent=2))
+    log(f"Wrote build/synced_manifest.json — {len(synced_scenes)} scenes, {cursor} frames total")
+
+    # Also write src/manifest-data.ts for Root.tsx to import directly.
+    scenes_ts = []
+    for s in synced_scenes:
+        entry = {
+            "id": s.get("id", ""),
+            "sentence": s.get("sentence", s.get("narration", s.get("text", ""))),
+            "audioFile": s.get("audioFile", ""),
+            "startFrame": s.get("startFrame", 0),
+            "durationInFrames": s.get("durationInFrames", 0),
+            "chartPeakFrame": s.get("chartPeakFrame", 0),
+            "template": s.get("template", "stickman_scene"),
+        }
+        for opt in ("persona", "stickmanPose", "expression", "prop", "chart", "sfx", "voice", "bgImage", "bg_image_query", "visual_prompt", "characters", "shot", "pattern_interrupt"):
+            if s.get(opt):
+                entry[opt] = s[opt]
+        scenes_ts.append(entry)
+    theme = manifest.get("theme", {})
+    ts_content = f"""// Auto-generated by scripts/cloud_pipeline.py — do not edit manually
+export type Scene {{
+  id: string;
+  sentence: string;
+  audioFile: string;
+  startFrame: number;
+  durationInFrames: number;
+  chartPeakFrame: number;
+  template: "stickman_scene" | "qr_midroll" | "qr_endcard";
+  persona?: "default" | "buffett" | "dr_doom" | "iron_man" | "investor_suit" | "crowd";
+  stickmanPose?: string;
+  expression?: string;
+  prop?: string;
+  chart?: string;
+  sfx?: string;
+  voice?: string;
+  bgImage?: string;
+  bg_image_query?: string;
+  visual_prompt?: string;
+  shot?: "title_card" | "desk_wide" | "close_up" | "easel_chart";
+  characters?: Array<{{
+    persona?: string;
+    pose?: string;
+    expression?: string;
+    prop?: string;
+    anchor?: "left" | "center" | "right" | "crowd";
+    x?: number;
+    y?: number;
+    rigScale?: number;
+    darkBg?: boolean;
+    zIndex?: number;
+  }}>;
+  pattern_interrupt?: "character_callout" | "chart_focus" | "split_comparison" | "dialogue_banter";
+}};
+
+export const scenes: Scene[] = {json.dumps(scenes_ts, indent=2)};
+
+export const theme = {json.dumps(theme, indent=2)};
+
+export const render_mode = {json.dumps(manifest.get("render_mode", "draft"))};
+"""
+    # Optionally write src/manifest-data.ts for Root.tsx import (only if src/
+    # exists; harmless to skip on engines that use current_manifest.json).
+    try:
+        ROOT.joinpath("src", "manifest-data.ts").write_text(ts_content)
+        log(f"Wrote src/manifest-data.ts — {len(scenes_ts)} scenes for Root.tsx index")
+    except FileNotFoundError:
+        log("src/ dir missing; skipping manifest-data.ts (harmless)")
+
+
+
+def concat():
+    log("Starting concat mode")
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
+    inputs = [BUILD_DIR / f"chunk_{i}.mp4" for i in range(4)]
+    missing = [str(p) for p in inputs if not p.exists()]
+    if missing:
+        log(f"Missing chunks: {missing}")
+        sys.exit(1)
+
+    list_file = BUILD_DIR / "chunks.txt"
+    with open(list_file, "w") as f:
+        for p in inputs:
+            f.write(f"file '{p}'\n")
+
+    out = BUILD_DIR / "final_video.mp4"
+    subprocess.run(
+        ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(list_file),
+         "-c", "copy", str(out)],
+        check=True,
+    )
+    log(f"Wrote {out}")
+
+
+def main():
+    if len(sys.argv) < 2:
+        print("Usage: cloud_pipeline.py <prepare|concat>", flush=True)
+        sys.exit(2)
+    mode = sys.argv[1]
+    if mode == "prepare":
+        prepare(gemini_api_keys())
+    elif mode == "concat":
+        concat()
+    else:
+        print(f"Unknown mode: {mode}", flush=True)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,189 @@
+name: render
+
+on:
+  workflow_dispatch:
+    inputs:
+      manifest_gz_b64:
+        description: 'gzip-compressed + base64-encoded project/manifest.json (passed silently, never committed)'
+        required: true
+      quality:
+        description: 'render quality: 360p (15fps) default, or 1080p (30fps)'
+        required: false
+        default: '360p'
+        type: choice
+        options:
+          - '360p'
+          - '1080p'
+
+# No `on.push`: project/manifest.json is gitignored/untracked (kept private),
+# so renders are triggered only by workflow_dispatch with the compressed manifest.
+concurrency:
+  group: render-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  render:
+    name: Render ${{ inputs.quality || '360p' }} + QA
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache npm (~/.npm)
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('remotion-template/package-lock.json') }}
+          restore-keys: |
+            npm-${{ runner.os }}-
+
+      - name: Cache Remotion/Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/puppeteer
+          key: browsers-${{ runner.os }}-remotion-${{ hashFiles('remotion-template/package-lock.json') }}
+          restore-keys: |
+            browsers-${{ runner.os }}-remotion-
+
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-${{ hashFiles('requirements.txt') }}-v1
+          restore-keys: |
+            pip-${{ runner.os }}-
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20.18.0'
+          cache: 'npm'
+          cache-dependency-path: remotion-template/package-lock.json
+
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Install edge-tts
+        run: pip install edge-tts
+
+      - name: Decode manifest_gz_b64 into project/manifest.json (in memory, silent)
+        shell: bash
+        env:
+          MANIFEST_GZ_B64: ${{ inputs.manifest_gz_b64 }}
+        run: |
+          set +x
+          printf '%s' "$MANIFEST_GZ_B64" | base64 -d | gzip -d > project/manifest.json
+          echo "decoded project/manifest.json ($(wc -c < project/manifest.json) bytes)"
+
+      - name: Set render settings by quality
+        shell: bash
+        run: |
+          if [ "${{ inputs.quality }}" = "1080p" ]; then
+            echo "FPS=30" >> $GITHUB_ENV
+            echo "WIDTH=1920" >> $GITHUB_ENV
+            echo "HEIGHT=1080" >> $GITHUB_ENV
+            echo "CRF=18" >> $GITHUB_ENV
+            echo "PRESET=slow" >> $GITHUB_ENV
+            echo "OUT=DRAFT_360p.mp4" >> $GITHUB_ENV
+            echo "LABEL=1080p final" >> $GITHUB_ENV
+          else
+            echo "FPS=15" >> $GITHUB_ENV
+            echo "WIDTH=640" >> $GITHUB_ENV
+            echo "HEIGHT=360" >> $GITHUB_ENV
+            echo "CRF=30" >> $GITHUB_ENV
+            echo "PRESET=ultrafast" >> $GITHUB_ENV
+            echo "OUT=DRAFT_360p.mp4" >> $GITHUB_ENV
+            echo "LABEL=360p draft" >> $GITHUB_ENV
+          fi
+
+      - name: Prepare synced manifest (edge-tts audio)
+        run: python scripts/cloud_pipeline.py prepare
+        env:
+          GEMINI_API_KEY_1: ${{ secrets.GEMINI_API_KEY_1 }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+
+      - name: Stage synced manifest
+        run: |
+          mkdir -p public/_meta
+          cp build/synced_manifest.json public/_meta/synced_manifest.json
+
+      - name: Upload prepared assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: prepared-assets
+          path: public/
+          retention-days: 1
+
+      - name: Install Remotion dependencies
+        working-directory: remotion-template
+        run: npm ci
+
+      - name: Download prepared assets
+        uses: actions/download-artifact@v4
+        with:
+          name: prepared-assets
+          path: public/
+
+      - name: Restore synced manifest
+        run: |
+          mkdir -p build
+          cp public/_meta/synced_manifest.json build/synced_manifest.json
+          # current_manifest.json is imported by MainDoc.tsx at bundle time,
+          # so sync it BEFORE bundling so the rendered video uses the scene list.
+          cp public/_meta/synced_manifest.json remotion-template/src/current_manifest.json
+
+      - name: Pre-bundle Remotion composition
+        working-directory: remotion-template
+        run: npx remotion bundle src/index.ts --out-dir build/bundle
+
+      - name: Copy static assets into bundle
+        run: |
+          mkdir -p build/bundle/public
+          cp -r public/assets build/bundle/public/assets 2>/dev/null || true
+          cp -r public/build build/bundle/public/build 2>/dev/null || true
+          cp public/* build/bundle/public/ 2>/dev/null || true
+
+      - name: Render ${{ env.LABEL }} (single cached runner)
+        working-directory: remotion-template
+        run: |
+          npx remotion render build/bundle MainDoc build/$OUT \
+            --props ../build/synced_manifest.json \
+            --width $WIDTH --height $HEIGHT --fps $FPS --crf=$CRF --x264-preset=$PRESET \
+            --concurrency=2 --timeout=120000 --gl=angle
+        env:
+          RENDER_MODE: ${{ inputs.quality }}
+          REMOTION_PUPPETEER_TIMEOUT: 120000
+          REMOTION_CHROME_ARGS: "--no-sandbox --disable-dev-shm-usage"
+
+      - name: Install Pillow (QA contact sheet)
+        run: pip install Pillow
+
+      - name: Produce qa_grid.jpg
+        run: |
+          mkdir -p output
+          cp remotion-template/build/$OUT output/DRAFT_360p.mp4
+          python scripts/visual_qa.py
+
+      - name: Upload rendered video
+        uses: actions/upload-artifact@v4
+        with:
+          name: DRAFT_360p
+          path: output/DRAFT_360p.mp4
+          retention-days: 1
+
+      - name: Upload qa_grid.jpg
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa_grid
+          path: output/qa_grid.jpg
+          retention-days: 1
