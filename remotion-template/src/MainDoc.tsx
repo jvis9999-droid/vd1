@@ -2,6 +2,7 @@ import {
   Composition,
   Audio,
   staticFile,
+  getInputProps,
   interpolate,
   useCurrentFrame,
   Easing,
@@ -19,8 +20,6 @@ const TS_Transition = (TransitionSeries.Transition as unknown) as React.FC<{
   presentation: unknown;
   children: React.ReactNode;
 }>;
-
-import manifest from "./current_manifest.json";
 
 type ThemeMode = "yellow" | "yellow_pink";
 
@@ -1092,10 +1091,6 @@ const components: Record<string, React.FC<Scene & { theme: ThemeCtx }>> = {
   QrFullScreenCard,
 };
 
-const sceneCount = manifest.scenes.length;
-const durationInFrames = manifest.durationInFrames ?? sceneCount * 180;
-const totalFrames = durationInFrames;
-const perScene = Math.floor(totalFrames / sceneCount);
 const TRANSITION_FRAMES = 12;
 
 const resolveMedia = (s: Scene): Scene => {
@@ -1119,57 +1114,68 @@ const resolveMedia = (s: Scene): Scene => {
   return resolved;
 };
 
-export const MainDoc = () => (
-  <>
-    <Audio src={staticFile(`/${manifest.audioFile || 'part1.mp3'}`)} />
-    <TransitionSeries durationInFrames={totalFrames}>
-      {manifest.scenes.map((s, i) => {
-      const Comp = components[s.component];
-      if (!Comp) return null;
-      const theme = resolveTheme(s);
-      const resolved = resolveMedia(s);
-      return (
-        <TransitionSeries.Sequence key={i} durationInFrames={perScene}>
-          <TS_Transition
-            presentation={
-              i === 0 ? fade() : slide({ direction: "from-right" as const })
-            }
-          >
-            <div
-              style={{
-                width: "100%",
-                height: "100%",
-                maxWidth: "78%",
-                padding: "0 10%",
-                boxSizing: "border-box",
-                margin: "0 auto",
-                textAlign: "center",
-                whiteSpace: "normal",
-                overflowWrap: "break-word",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "18px",
-              }}
+export const MainDoc = () => {
+  const manifest = getInputProps<any>();
+  const sceneCount = manifest.scenes.length;
+  const durationInFrames = manifest.durationInFrames ?? sceneCount * 180;
+  const totalFrames = durationInFrames;
+  const perScene = Math.floor(totalFrames / sceneCount);
+  return (
+    <>
+      <Audio src={staticFile(`/${manifest.audioFile || 'part1.mp3'}`)} />
+      <TransitionSeries durationInFrames={totalFrames}>
+        {manifest.scenes.map((s, i) => {
+        const Comp = components[s.component];
+        if (!Comp) return null;
+        const theme = resolveTheme(s);
+        const resolved = resolveMedia(s);
+        return (
+          <TransitionSeries.Sequence key={i} durationInFrames={perScene}>
+            <TS_Transition
+              presentation={
+                i === 0 ? fade() : slide({ direction: "from-right" as const })
+              }
             >
-              <Comp {...resolved} theme={theme} />
-            </div>
-          </TS_Transition>
-        </TransitionSeries.Sequence>
-      );
-    })}
-    </TransitionSeries>
-  </>
-);
+              <div
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  maxWidth: "78%",
+                  padding: "0 10%",
+                  boxSizing: "border-box",
+                  margin: "0 auto",
+                  textAlign: "center",
+                  whiteSpace: "normal",
+                  overflowWrap: "break-word",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "18px",
+                }}
+              >
+                <Comp {...resolved} theme={theme} />
+              </div>
+            </TS_Transition>
+          </TransitionSeries.Sequence>
+        );
+      })}
+      </TransitionSeries>
+    </>
+  );
+};
 
-export const RemotionRoot = () => (
-  <Composition
-    id="MainDoc"
-    component={MainDoc}
-    width={1920}
-    height={1080}
-    durationInFrames={totalFrames}
-    fps={manifest.fps ?? 30}
-  />
-);
+export const RemotionRoot = () => {
+  const manifest = getInputProps<any>();
+  const durationInFrames = manifest.durationInFrames;
+  return (
+    <Composition
+      id="MainDoc"
+      component={MainDoc}
+      width={1920}
+      height={1080}
+      durationInFrames={durationInFrames}
+      fps={manifest.fps ?? 30}
+    />
+  );
+};

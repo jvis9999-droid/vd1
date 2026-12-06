@@ -30,32 +30,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Cache npm (~/.npm)
-        uses: actions/cache@v4
-        with:
-          path: ~/.npm
-          key: npm-${{ runner.os }}-${{ hashFiles('remotion-template/package-lock.json') }}
-          restore-keys: |
-            npm-${{ runner.os }}-
-
-      - name: Cache Remotion/Playwright browsers
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/ms-playwright
-            ~/.cache/puppeteer
-          key: browsers-${{ runner.os }}-remotion-${{ hashFiles('remotion-template/package-lock.json') }}
-          restore-keys: |
-            browsers-${{ runner.os }}-remotion-
-
-      - name: Cache pip
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/pip
-          key: pip-${{ runner.os }}-${{ hashFiles('requirements.txt') }}-v1
-          restore-keys: |
-            pip-${{ runner.os }}-
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -65,7 +39,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20.18.0'
-          cache: 'npm'
           cache-dependency-path: remotion-template/package-lock.json
 
       - name: Install ffmpeg
