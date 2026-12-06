@@ -1116,77 +1116,10 @@ const resolveMedia = (s: Scene): Scene => {
 };
 
 export const MainDoc = () => {
-  // Hardcoded test manifest to verify rendering works
-  const manifest: any = {
-    scenes: [
-      {
-        id: "test-1",
-        component: "KineticQuoteCard",
-        title: "TEST FRAME",
-        subtitle: "Rendering test",
-        quote: "TEST",
-        keyWord: "TEST",
-        attribution: "Test",
-        accentColor: "#F59E0B",
-        secondaryColor: "#EF4444",
-        media_type: "graphic",
-        media_license: "cc0",
-        visual_subject: "Test",
-      },
-    ],
-    durationInFrames: 180,
-    fps: 30,
-    audioFile: "",
-    theme: { background: "#0D1117", surface: "#161B22", primary: "#F0F6FC", muted: "#8B949E", accentWarning: "#F59E0B", accentDanger: "#EF4444", gridInk: "#1F2937" },
-  };
-  const sceneCount = manifest.scenes?.length || 0;
-  const durationInFrames = manifest.durationInFrames ?? sceneCount * 180;
-  const totalFrames = durationInFrames;
-  const perScene = Math.floor(totalFrames / sceneCount);
   return (
-    <>
-      <Audio src={staticFile(`/${manifest.audioFile || 'part1.mp3'}`)} />
-      {sceneCount === 0 ? null : (
-      <TransitionSeries durationInFrames={totalFrames}>
-        {manifest.scenes.map((s: any, i: number) => {
-          const Comp = components[s.component];
-          if (!Comp) return null;
-          const theme = resolveTheme(s, manifest);
-          const resolved = resolveMedia(s);
-          return (
-            <TransitionSeries.Sequence key={i} durationInFrames={perScene}>
-              <TS_Transition
-                presentation={
-                  i === 0 ? fade() : slide({ direction: "from-right" as const })
-                }
-              >
-                <div
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                    maxWidth: "78%",
-                    padding: "0 10%",
-                    boxSizing: "border-box",
-                    margin: "0 auto",
-                    textAlign: "center",
-                    whiteSpace: "normal",
-                    overflowWrap: "break-word",
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: "18px",
-                  }}
-                >
-                  <Comp {...resolved} theme={theme} />
-                </div>
-              </TS_Transition>
-            </TransitionSeries.Sequence>
-          );
-        })}
-      </TransitionSeries>
-      )}
-    </>
+    <div style={{ backgroundColor: "#FF0000", width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <div style={{ color: "#FFFFFF", fontSize: 72, fontWeight: "bold" }}>TEST RED</div>
+    </div>
   );
 };
 
