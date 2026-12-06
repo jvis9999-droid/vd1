@@ -129,10 +129,13 @@ jobs:
           TS=$(date +%s%N)
           cp src/index.ts "src/render_entry_${TS}.ts"
           ./node_modules/.bin/remotion render "src/render_entry_${TS}.ts" MainDoc build/$OUT \
-            --width $WIDTH --height $HEIGHT --fps $FPS
+            --props ../build/synced_manifest.json \
+            --width $WIDTH --height $HEIGHT --fps $FPS --crf=$CRF --x264-preset=$PRESET \
+            --concurrency=2 --timeout=120000 --gl=angle
         env:
+          RENDER_MODE: ${{ inputs.quality }}
           REMOTION_PUPPETEER_TIMEOUT: 120000
-          REMOTION_CHROME_ARGS: "--no-sandbox --disable-dev-shm-usage --disable-gpu"
+          REMOTION_CHROME_ARGS: "--no-sandbox --disable-dev-shm-usage"
 
       - name: Install Pillow (QA contact sheet)
         run: pip install Pillow
