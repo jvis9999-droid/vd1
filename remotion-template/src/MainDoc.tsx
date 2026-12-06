@@ -385,7 +385,7 @@ const PinboardCompare = (props: Scene & { theme: ThemeCtx }) => {
             justifyContent: "center",
           }}
         >
-          {leftImg && <Img src={staticFile(leftImg)} style={{width:"100%",height:"100%",objectFit:"cover"}) />}
+          {leftImg && <Img src={staticFile(leftImg)} style={{width:"100%",height:"100%",objectFit:"cover"}} />}
           <div
             style={{
               marginTop: 12,
@@ -422,7 +422,7 @@ const PinboardCompare = (props: Scene & { theme: ThemeCtx }) => {
             justifyContent: "center",
           }}
         >
-          {rightImg && <Img src={staticFile(rightImg)} style={{width:"100%",height:"100%",objectFit:"cover"}) />}
+          {rightImg && <Img src={staticFile(rightImg)} style={{width:"100%",height:"100%",objectFit:"cover"}} />}
           <div
             style={{
               marginTop: 12,
@@ -1177,3 +1177,4 @@ export const RemotionRoot = () => {
     />
   );
 };
+
