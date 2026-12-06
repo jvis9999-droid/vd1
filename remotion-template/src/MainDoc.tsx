@@ -1115,74 +1115,22 @@ const resolveMedia = (s: Scene): Scene => {
 };
 
 export const MainDoc = () => {
-  let manifest: any = { scenes: [], durationInFrames: 0, fps: 30 };
-  try {
-    manifest = getInputProps<any>();
-    console.log("MAIN_DOC_DEBUG: full:", JSON.stringify(manifest).slice(0, 2000));
-    console.log("MAIN_DOC_DEBUG: keys:", Object.keys(manifest));
-  } catch (e) {
-    console.log("MAIN_DOC_DEBUG: getInputProps error:", String(e));
-  }
-  const sceneCount = manifest.scenes?.length || 0;
-  const durationInFrames = manifest.durationInFrames ?? sceneCount * 180;
-  const totalFrames = durationInFrames;
-  const perScene = Math.floor(totalFrames / sceneCount);
   return (
-    <>
-      <Audio src={staticFile(`/${manifest.audioFile || 'part1.mp3'}`)} />
-      <TransitionSeries durationInFrames={totalFrames}>
-        {manifest.scenes.map((s, i) => {
-        const Comp = components[s.component];
-        if (!Comp) return null;
-        const theme = resolveTheme(s);
-        const resolved = resolveMedia(s);
-        return (
-          <TransitionSeries.Sequence key={i} durationInFrames={perScene}>
-            <TS_Transition
-              presentation={
-                i === 0 ? fade() : slide({ direction: "from-right" as const })
-              }
-            >
-              <div
-                style={{
-                  width: "100%",
-                  height: "100%",
-                  maxWidth: "78%",
-                  padding: "0 10%",
-                  boxSizing: "border-box",
-                  margin: "0 auto",
-                  textAlign: "center",
-                  whiteSpace: "normal",
-                  overflowWrap: "break-word",
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "18px",
-                }}
-              >
-                <Comp {...resolved} theme={theme} />
-              </div>
-            </TS_Transition>
-          </TransitionSeries.Sequence>
-        );
-      })}
-      </TransitionSeries>
-    </>
+    <div style={{ backgroundColor: "#FF0000", width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <div style={{ color: "#FFFFFF", fontSize: 72, fontWeight: "bold" }}>TEST FRAME</div>
+    </div>
   );
 };
 
 export const RemotionRoot = () => {
-  const manifest = getInputProps<any>();
-  const durationInFrames = manifest.durationInFrames;
   return (
     <Composition
       id="MainDoc"
       component={MainDoc}
       width={1920}
       height={1080}
-      durationInFrames={durationInFrames}
-      fps={manifest.fps ?? 30}
+      durationInFrames={180}
+      fps={30}
     />
   );
 };
