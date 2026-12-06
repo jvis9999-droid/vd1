@@ -1116,6 +1116,10 @@ const resolveMedia = (s: Scene): Scene => {
 
 export const MainDoc = () => {
   const manifest = getInputProps<any>();
+  console.log("MAIN_DOC_DEBUG: manifest keys:", Object.keys(manifest || {}));
+  console.log("MAIN_DOC_DEBUG: scenes length:", manifest?.scenes?.length);
+  console.log("MAIN_DOC_DEBUG: durationInFrames:", manifest?.durationInFrames);
+  console.log("MAIN_DOC_DEBUG: audioFile:", manifest?.audioFile);
   const sceneCount = manifest.scenes.length;
   const durationInFrames = manifest.durationInFrames ?? sceneCount * 180;
   const totalFrames = durationInFrames;
