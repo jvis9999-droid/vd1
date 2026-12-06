@@ -12,6 +12,7 @@ import {
 import { InteractiveMapPin } from "./components/InteractiveMapPin";
 import { AnimatedBarChart } from "./components/AnimatedBarChart";
 import { LegalDocHighlight } from "./components/LegalDocHighlight";
+import { KineticQuoteCard } from "./components/KineticQuoteCard";
 import { TransitionSeries } from "@remotion/transitions";
 import { fade } from "@remotion/transitions/fade";
 import { slide } from "@remotion/transitions/slide";
