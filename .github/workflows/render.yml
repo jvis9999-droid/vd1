@@ -123,7 +123,7 @@ jobs:
           cp -r public/assets/* remotion-template/public/assets/ 2>/dev/null || true
 
       - name: Install xvfb for headless rendering
-        run: sudo apt-get install -y xvfb
+        run: sudo apt-get install -y xvfb libgbm1 libxss1 libxtst6 libxrandr2 libasound2 libatk1.0-0 libatk-bridge2.0-0 libpango-1.0-0 libcairo-gobject2 libgdk-pixbuf2.0-0 libgtk-3-0
 
       - name: Render ${{ env.LABEL }} (single cached runner)
         working-directory: remotion-template
@@ -142,7 +142,7 @@ jobs:
         env:
           RENDER_MODE: ${{ inputs.quality }}
           REMOTION_PUPPETEER_TIMEOUT: 120000
-          REMOTION_CHROME_ARGS: "--no-sandbox --disable-dev-shm-usage"
+          REMOTION_CHROME_ARGS: "--no-sandbox --disable-dev-shm-usage --disable-gpu --disable-software-rasterizer --disable-features=VizDisplayCompositor"
 
       - name: Install Pillow (QA contact sheet)
         run: pip install Pillow
