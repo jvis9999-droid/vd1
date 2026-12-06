@@ -122,9 +122,16 @@ jobs:
           mkdir -p remotion-template/public/assets
           cp -r public/assets/* remotion-template/public/assets/ 2>/dev/null || true
 
+      - name: Install xvfb for headless rendering
+        run: sudo apt-get install -y xvfb
+
       - name: Render ${{ env.LABEL }} (single cached runner)
         working-directory: remotion-template
         run: |
+          # Start virtual display for headless Chromium
+          Xvfb :99 -screen 0 1920x1080x24 &
+          sleep 2
+          export DISPLAY=:99
           # Use a unique entrypoint path each render to bypass path-based cache keys
           TS=$(date +%s%N)
           cp src/index.ts "src/render_entry_${TS}.ts"
