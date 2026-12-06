@@ -7,7 +7,6 @@ import {
   Easing,
   Spring,
 } from "remotion";
-import { scenes, theme, durationInFrames, fps } from "./manifest-data";
 import { TransitionSeries } from "@remotion/transitions";
 import { fade } from "@remotion/transitions/fade";
 import { slide } from "@remotion/transitions/slide";
@@ -318,9 +317,85 @@ const components: Record<string, React.FC<any>> = {
   LegalDocHighlight,
 };
 
+const scenes: any[] = [
+  {
+    id: "scene-1",
+    component: "KineticQuoteCard",
+    title: "THE HOOK",
+    subtitle: "$100 Billion Artificial Island",
+    sentence: "One hundred billion dollars. An artificial island off the Johor Strait. A ghost metropolis.",
+    quote: "$100 Billion. An artificial island. A ghost metropolis.",
+    keyWord: "ghost",
+    attribution: "Forest City, Johor",
+    accentColor: "#F59E0B",
+    secondaryColor: "#EF4444",
+    visual_subject: "Dark slate kinetic quote card with amber highlight on the word ghost",
+    media_type: "graphic",
+    media_license: "cc0",
+    audioFile: "assets/scene-1.mp3",
+    startFrame: 0,
+    durationInFrames: 240,
+  },
+  {
+    id: "scene-2",
+    component: "InteractiveMapPin",
+    title: "JOHOR STRAIT MAP REVEAL",
+    subtitle: "Forest City, Johor — artificial island",
+    sentence: "Forest City, Johor. Promised as a futuristic megacity. Now, nearly empty.",
+    lat: 1.4636,
+    lng: 103.9516,
+    location: "FOREST CITY, JOHOR",
+    distance: "Johor Strait — 240-Acre Slide Zone",
+    accentColor: "#F59E0B",
+    secondaryColor: "#EF4444",
+    visual_subject: "Dark vector map of the Johor Strait with a glowing amber radar ring and pin over Forest City",
+    media_type: "graphic",
+    media_license: "cc0",
+    audioFile: "assets/scene-2.mp3",
+    startFrame: 240,
+    durationInFrames: 300,
+  },
+  {
+    id: "scene-3",
+    component: "AnimatedBarChart",
+    title: "OCCUPANCY COLLAPSE",
+    subtitle: "Units sold vs. promised",
+    sentence: "Ninety percent of units unsold. Occupancy collapsed. Values sinking.",
+    data: [
+      { label: "Promised", value: 100, source: "Master plan" },
+      { label: "Sold", value: 12, source: "Sales registry" },
+      { label: "Occupied", value: 5, source: "Utility records" },
+    ],
+    accentColor: "#F59E0B",
+    secondaryColor: "#EF4444",
+    visual_subject: "Financial bar chart on dark blueprint grid, steep drop from promised to occupied",
+    media_type: "graphic",
+    media_license: "cc0",
+    audioFile: "assets/scene-3.mp3",
+    startFrame: 540,
+    durationInFrames: 360,
+  },
+  {
+    id: "scene-4",
+    component: "LegalDocHighlight",
+    title: "DOCUMENT CALLOUT",
+    subtitle: "The paper trail behind the promise",
+    sentence: "The land titles. The master plan. The documents behind the $100 billion promise.",
+    sentence_highlight: "The land titles. The master plan. The documents behind the $100 billion promise.",
+    highlightIdx: [0, 4, 8],
+    accentColor: "#F59E0B",
+    secondaryColor: "#EF4444",
+    visual_subject: "Serif legal document callout on dark slate with amber highlighted key phrases",
+    media_type: "graphic",
+    audioFile: "assets/scene-4.mp3",
+    startFrame: 900,
+    durationInFrames: 300,
+  },
+];
+
 export const MainDoc = () => {
   const sceneCount = scenes.length;
-  const totalFrames = durationInFrames;
+  const totalFrames = 795;
   const perScene = Math.floor(totalFrames / sceneCount);
   return (
     <>
@@ -374,8 +449,8 @@ export const RemotionRoot = () => {
       component={MainDoc}
       width={1920}
       height={1080}
-      durationInFrames={durationInFrames}
-      fps={fps}
+      durationInFrames={795}
+      fps={30}
     />
   );
 };
