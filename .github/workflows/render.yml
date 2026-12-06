@@ -152,7 +152,11 @@ jobs:
       - name: Render ${{ env.LABEL }} (single cached runner)
         working-directory: remotion-template
         run: |
-          # Render directly from source TypeScript to bypass stale Remotion bundle cache
+          # Invalidate all Remotion caches so the current manifest + components
+          # are always bundled fresh (never serve stale bundle from cache)
+          rm -rf node_modules/.cache/remotion ~/.cache/remotion build/bundle 2>/dev/null || true
+          # Touch entrypoint to force cache miss on manifest changes
+          touch src/index.ts
           npx remotion render src/index.ts MainDoc build/$OUT \
             --props ../build/synced_manifest.json \
             --width $WIDTH --height $HEIGHT --fps $FPS --crf=$CRF --x264-preset=$PRESET \
