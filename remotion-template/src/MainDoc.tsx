@@ -71,7 +71,7 @@ type ThemeCtx = {
   background: string;
 };
 
-function resolveTheme(s: Scene): ThemeCtx {
+function resolveTheme(s: Scene, manifest: any): ThemeCtx {
   const mode = (s.theme ?? manifest.theme ?? "yellow") as ThemeMode;
   const base = THEMES[mode] ?? THEMES.yellow;
   return {
@@ -1115,10 +1115,53 @@ const resolveMedia = (s: Scene): Scene => {
 };
 
 export const MainDoc = () => {
+  const manifest = getInputProps<any>();
+  const sceneCount = manifest.scenes?.length || 0;
+  const durationInFrames = manifest.durationInFrames ?? sceneCount * 180;
+  const totalFrames = durationInFrames;
+  const perScene = Math.floor(totalFrames / sceneCount);
   return (
-    <div style={{ backgroundColor: "#FF0000", width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <div style={{ color: "#FFFFFF", fontSize: 72, fontWeight: "bold" }}>TEST FRAME</div>
-    </div>
+    <>
+      <Audio src={staticFile(`/${manifest.audioFile || 'part1.mp3'}`)} />
+      <TransitionSeries durationInFrames={totalFrames}>
+        {manifest.scenes.map((s: any, i: number) => {
+          const Comp = components[s.component];
+          if (!Comp) return null;
+          const theme = resolveTheme(s, manifest);
+          const resolved = resolveMedia(s);
+          return (
+            <TransitionSeries.Sequence key={i} durationInFrames={perScene}>
+              <TS_Transition
+                presentation={
+                  i === 0 ? fade() : slide({ direction: "from-right" as const })
+                }
+              >
+                <div
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    maxWidth: "78%",
+                    padding: "0 10%",
+                    boxSizing: "border-box",
+                    margin: "0 auto",
+                    textAlign: "center",
+                    whiteSpace: "normal",
+                    overflowWrap: "break-word",
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "18px",
+                  }}
+                >
+                  <Comp {...resolved} theme={theme} />
+                </div>
+              </TS_Transition>
+            </TransitionSeries.Sequence>
+          );
+        })}
+      </TransitionSeries>
+    </>
   );
 };
 
