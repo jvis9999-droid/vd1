@@ -2,13 +2,13 @@ import {
   Composition,
   Audio,
   staticFile,
-  getInputProps,
   interpolate,
   useCurrentFrame,
   Easing,
   Spring,
   Transition,
 } from "remotion";
+import { scenes, theme, durationInFrames, fps } from "./manifest-data";
 import { InteractiveMapPin } from "./components/InteractiveMapPin";
 import { AnimatedBarChart } from "./components/AnimatedBarChart";
 import { LegalDocHighlight } from "./components/LegalDocHighlight";
@@ -1116,10 +1116,56 @@ const resolveMedia = (s: Scene): Scene => {
 };
 
 export const MainDoc = () => {
+  const sceneCount = scenes.length;
+  const totalFrames = durationInFrames;
+  const perScene = Math.floor(totalFrames / sceneCount);
   return (
-    <div style={{ backgroundColor: "#FF0000", width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <div style={{ color: "#FFFFFF", fontSize: 72, fontWeight: "bold" }}>TEST RED</div>
-    </div>
+    <>
+      <Audio src={staticFile(`/${scenes[0]?.audioFile || 'part1.mp3'}`)} />
+      <TransitionSeries durationInFrames={totalFrames}>
+        {scenes.map((s, i) => {
+          const Comp = components[s.component];
+          if (!Comp) return null;
+          const t = theme as any;
+          const themeCtx = {
+            primary: s.accentColor ?? t.primary,
+            secondary: s.secondaryColor ?? t.secondary,
+            background: t.background,
+          };
+          const resolved = resolveMedia(s);
+          return (
+            <TransitionSeries.Sequence key={i} durationInFrames={perScene}>
+              <TS_Transition
+                presentation={
+                  i === 0 ? fade() : slide({ direction: "from-right" as const })
+                }
+              >
+                <div
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    maxWidth: "78%",
+                    padding: "0 10%",
+                    boxSizing: "border-box",
+                    margin: "0 auto",
+                    textAlign: "center",
+                    whiteSpace: "normal",
+                    overflowWrap: "break-word",
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "18px",
+                  }}
+                >
+                  <Comp {...resolved} theme={themeCtx} />
+                </div>
+              </TS_Transition>
+            </TransitionSeries.Sequence>
+          );
+        })}
+      </TransitionSeries>
+    </>
   );
 };
 
