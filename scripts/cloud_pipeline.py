@@ -564,10 +564,14 @@ def prepare(api_keys=None):
     # Also write remotion-template/src/manifest-data.ts for MainDoc.tsx import.
     scenes_ts = []
     for s in synced_scenes:
+        # Strip public/ prefix from audioFile so staticFile() works correctly
+        scene_audio = s.get("audioFile", "")
+        if scene_audio.startswith("public/"):
+            scene_audio = scene_audio[len("public/"):]
         entry = {
             "id": s.get("id", ""),
             "sentence": s.get("sentence", s.get("narration", s.get("text", ""))),
-            "audioFile": s.get("audioFile", ""),
+            "audioFile": scene_audio,
             "startFrame": s.get("startFrame", 0),
             "durationInFrames": s.get("durationInFrames", 0),
             "chartPeakFrame": s.get("chartPeakFrame", 0),
