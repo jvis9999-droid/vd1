@@ -1118,6 +1118,13 @@ const resolveMedia = (s: Scene): Scene => {
 export const MainDoc = () => {
   const sceneCount = scenes.length;
   const totalFrames = durationInFrames;
+  if (sceneCount === 0) {
+    return (
+      <div style={{ backgroundColor: "#FF0000", width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <div style={{ color: "#FFFFFF", fontSize: 72, fontWeight: "bold" }}>NO SCENES</div>
+      </div>
+    );
+  }
   const perScene = Math.floor(totalFrames / sceneCount);
   return (
     <>
