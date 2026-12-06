@@ -1116,63 +1116,12 @@ const resolveMedia = (s: Scene): Scene => {
 };
 
 export const MainDoc = () => {
-  const sceneCount = scenes.length;
-  const totalFrames = durationInFrames;
-  if (sceneCount === 0) {
-    return (
-      <div style={{ backgroundColor: "#FF0000", width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <div style={{ color: "#FFFFFF", fontSize: 72, fontWeight: "bold" }}>NO SCENES</div>
-      </div>
-    );
-  }
-  const perScene = Math.floor(totalFrames / sceneCount);
+  const s = scenes[0];
+  const Comp = components[s.component];
   return (
-    <>
-      <Audio src={staticFile(`/${scenes[0]?.audioFile || 'part1.mp3'}`)} />
-      <TransitionSeries durationInFrames={totalFrames}>
-        {scenes.map((s, i) => {
-          const Comp = components[s.component];
-          if (!Comp) return null;
-          const t = theme as any;
-          const themeCtx = {
-            primary: s.accentColor ?? t.primary,
-            secondary: s.secondaryColor ?? t.secondary,
-            background: t.background,
-          };
-          const resolved = resolveMedia(s);
-          return (
-            <TransitionSeries.Sequence key={i} durationInFrames={perScene}>
-              <TS_Transition
-                presentation={
-                  i === 0 ? fade() : slide({ direction: "from-right" as const })
-                }
-              >
-                <div
-                  style={{
-                    width: "100%",
-                    height: "100%",
-                    maxWidth: "78%",
-                    padding: "0 10%",
-                    boxSizing: "border-box",
-                    margin: "0 auto",
-                    textAlign: "center",
-                    whiteSpace: "normal",
-                    overflowWrap: "break-word",
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: "18px",
-                  }}
-                >
-                  <Comp {...resolved} theme={themeCtx} />
-                </div>
-              </TS_Transition>
-            </TransitionSeries.Sequence>
-          );
-        })}
-      </TransitionSeries>
-    </>
+    <div style={{ backgroundColor: "#0D1117", width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <Comp {...s} theme={{ primary: s.accentColor, secondary: s.secondaryColor, background: "#0D1117" }} />
+    </div>
   );
 };
 
