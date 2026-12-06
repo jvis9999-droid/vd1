@@ -1116,7 +1116,29 @@ const resolveMedia = (s: Scene): Scene => {
 };
 
 export const MainDoc = () => {
-  const manifest = getInputProps<any>() || { scenes: [], durationInFrames: 0, fps: 30 };
+  // Hardcoded test manifest to verify rendering works
+  const manifest: any = {
+    scenes: [
+      {
+        id: "test-1",
+        component: "KineticQuoteCard",
+        title: "TEST FRAME",
+        subtitle: "Rendering test",
+        quote: "TEST",
+        keyWord: "TEST",
+        attribution: "Test",
+        accentColor: "#F59E0B",
+        secondaryColor: "#EF4444",
+        media_type: "graphic",
+        media_license: "cc0",
+        visual_subject: "Test",
+      },
+    ],
+    durationInFrames: 180,
+    fps: 30,
+    audioFile: "",
+    theme: { background: "#0D1117", surface: "#161B22", primary: "#F0F6FC", muted: "#8B949E", accentWarning: "#F59E0B", accentDanger: "#EF4444", gridInk: "#1F2937" },
+  };
   const sceneCount = manifest.scenes?.length || 0;
   const durationInFrames = manifest.durationInFrames ?? sceneCount * 180;
   const totalFrames = durationInFrames;
