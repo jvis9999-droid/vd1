@@ -132,7 +132,7 @@ jobs:
             --width $WIDTH --height $HEIGHT --fps $FPS
         env:
           REMOTION_PUPPETEER_TIMEOUT: 120000
-          REMOTION_CHROME_ARGS: "--no-sandbox --disable-dev-shm-usage"
+          REMOTION_CHROME_ARGS: "--no-sandbox --disable-dev-shm-usage --disable-gpu"
 
       - name: Install Pillow (QA contact sheet)
         run: pip install Pillow
