@@ -152,6 +152,8 @@ jobs:
       - name: Render ${{ env.LABEL }} (single cached runner)
         working-directory: remotion-template
         run: |
+          # Dynamic package-lock stamp to invalidate Remotion's bundle cache key
+          node -e "const fs=require('fs');const p='package-lock.json';const d=JSON.parse(fs.readFileSync(p,'utf8'));d._build_stamp=Date.now().toString();fs.writeFileSync(p,JSON.stringify(d,null,2))"
           # Aggressively clear ALL caches so Remotion never serves a stale bundle
           rm -rf node_modules/.cache ~/.cache/remotion ~/.cache/esbuild build/bundle 2>/dev/null || true
           # Inject dynamic build stamp into entrypoint to force content-hash cache miss
