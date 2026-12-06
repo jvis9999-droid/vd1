@@ -152,11 +152,10 @@ jobs:
       - name: Render ${{ env.LABEL }} (single cached runner)
         working-directory: remotion-template
         run: |
-          # Invalidate all Remotion caches so the current manifest + components
-          # are always bundled fresh (never serve stale bundle from cache)
-          rm -rf node_modules/.cache ~/.cache/remotion build/bundle 2>/dev/null || true
-          # Inject dynamic build stamp into entrypoint to force cache miss
-          echo "// Build stamp: $(date +%s)" > build-stamp.ts
+          # Aggressively clear ALL caches so Remotion never serves a stale bundle
+          rm -rf node_modules/.cache ~/.cache/remotion ~/.cache/esbuild build/bundle 2>/dev/null || true
+          # Inject dynamic build stamp into entrypoint to force content-hash cache miss
+          echo "// Build stamp: $(date +%s%N)" > build-stamp.ts
           cat src/index.ts >> build-stamp.ts
           mv build-stamp.ts src/index.ts
           npx remotion render src/index.ts MainDoc build/$OUT \
