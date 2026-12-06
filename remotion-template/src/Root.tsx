@@ -2,8 +2,8 @@ import { Composition, getInputProps } from "remotion";
 import { MainDoc } from "./MainDoc";
 
 export const RemotionRoot = () => {
-  const manifest = getInputProps<any>();
-  const durationInFrames = manifest.durationInFrames;
+  const manifest = getInputProps<any>() || {};
+  const durationInFrames = manifest.durationInFrames || 180;
   return (
     <Composition
       id="MainDoc"
