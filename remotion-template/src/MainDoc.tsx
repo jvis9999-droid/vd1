@@ -1115,12 +1115,15 @@ const resolveMedia = (s: Scene): Scene => {
 };
 
 export const MainDoc = () => {
-  const manifest = getInputProps<any>();
-  console.log("MAIN_DOC_DEBUG: manifest keys:", Object.keys(manifest || {}));
-  console.log("MAIN_DOC_DEBUG: scenes length:", manifest?.scenes?.length);
-  console.log("MAIN_DOC_DEBUG: durationInFrames:", manifest?.durationInFrames);
-  console.log("MAIN_DOC_DEBUG: audioFile:", manifest?.audioFile);
-  const sceneCount = manifest.scenes.length;
+  let manifest: any = { scenes: [], durationInFrames: 0, fps: 30 };
+  try {
+    manifest = getInputProps<any>();
+    console.log("MAIN_DOC_DEBUG: full:", JSON.stringify(manifest).slice(0, 2000));
+    console.log("MAIN_DOC_DEBUG: keys:", Object.keys(manifest));
+  } catch (e) {
+    console.log("MAIN_DOC_DEBUG: getInputProps error:", String(e));
+  }
+  const sceneCount = manifest.scenes?.length || 0;
   const durationInFrames = manifest.durationInFrames ?? sceneCount * 180;
   const totalFrames = durationInFrames;
   const perScene = Math.floor(totalFrames / sceneCount);
