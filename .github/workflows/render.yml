@@ -156,8 +156,8 @@ jobs:
           node -e "const fs=require('fs');const p='package-lock.json';const d=JSON.parse(fs.readFileSync(p,'utf8'));d._build_stamp=Date.now().toString();fs.writeFileSync(p,JSON.stringify(d,null,2))"
           # Aggressively clear ALL caches so Remotion never serves a stale bundle
           rm -rf node_modules/.cache ~/.cache/remotion ~/.cache/esbuild build/bundle 2>/dev/null || true
-          # Inject dynamic build stamp into entrypoint to force content-hash cache miss
-          echo "// Build stamp: $(date +%s%N)" > build-stamp.ts
+          # Inject real code stamp (not a comment — esbuild strips comments) into entrypoint
+          echo "globalThis.__remotion_cache_bust = $(date +%s%N);" > build-stamp.ts
           cat src/index.ts >> build-stamp.ts
           mv build-stamp.ts src/index.ts
           npx remotion render src/index.ts MainDoc build/$OUT \
