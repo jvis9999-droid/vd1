@@ -398,9 +398,7 @@ export const MainDoc = () => {
   const totalFrames = 795;
   const perScene = Math.floor(totalFrames / sceneCount);
   return (
-    <>
-      <Audio src={staticFile(`/${scenes[0]?.audioFile || 'part1.mp3'}`)} />
-      <TransitionSeries durationInFrames={totalFrames}>
+    <TransitionSeries durationInFrames={totalFrames}>
         {scenes.map((s: any, i: number) => {
           const Comp = components[s.component];
           if (!Comp) return null;
@@ -438,9 +436,8 @@ export const MainDoc = () => {
           );
         })}
       </TransitionSeries>
-    </>
-  );
-};
+    );
+  };
 
 export const RemotionRoot = () => {
   return (
