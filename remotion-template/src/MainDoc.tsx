@@ -1116,7 +1116,7 @@ const resolveMedia = (s: Scene): Scene => {
 };
 
 export const MainDoc = () => {
-  const manifest = getInputProps<any>();
+  const manifest = getInputProps<any>() || { scenes: [], durationInFrames: 0, fps: 30 };
   const sceneCount = manifest.scenes?.length || 0;
   const durationInFrames = manifest.durationInFrames ?? sceneCount * 180;
   const totalFrames = durationInFrames;
@@ -1124,6 +1124,7 @@ export const MainDoc = () => {
   return (
     <>
       <Audio src={staticFile(`/${manifest.audioFile || 'part1.mp3'}`)} />
+      {sceneCount === 0 ? null : (
       <TransitionSeries durationInFrames={totalFrames}>
         {manifest.scenes.map((s: any, i: number) => {
           const Comp = components[s.component];
@@ -1162,6 +1163,7 @@ export const MainDoc = () => {
           );
         })}
       </TransitionSeries>
+      )}
     </>
   );
 };
