@@ -1117,10 +1117,11 @@ const resolveMedia = (s: Scene): Scene => {
 
 export const MainDoc = () => {
   const s = scenes[0];
-  const Comp = components[s.component];
   return (
-    <div style={{ backgroundColor: "#0D1117", width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <Comp {...s} theme={{ primary: s.accentColor, secondary: s.secondaryColor, background: "#0D1117" }} />
+    <div style={{ backgroundColor: "#0D1117", width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column" }}>
+      <h1 style={{ color: s.accentColor, fontSize: 72, fontWeight: "bold", textTransform: "uppercase" }}>{s.title}</h1>
+      <p style={{ color: "#FFFFFF", fontSize: 36, textAlign: "center" }}>{s.subtitle}</p>
+      <p style={{ color: "#F59E0B", fontSize: 28, marginTop: 20 }}>{s.sentence}</p>
     </div>
   );
 };
