@@ -125,27 +125,12 @@ jobs:
       - name: Render ${{ env.LABEL }} (single cached runner)
         working-directory: remotion-template
         run: |
-          # Dynamic stamps to invalidate Remotion's bundle cache key
-          node -e "
-            const fs=require('fs');
-            const pl=JSON.parse(fs.readFileSync('package-lock.json','utf8'));
-            pl._build_stamp=Date.now().toString();
-            fs.writeFileSync('package-lock.json',JSON.stringify(pl,null,2));
-            const pj=JSON.parse(fs.readFileSync('package.json','utf8'));
-            pj._build_stamp=Date.now().toString();
-            fs.writeFileSync('package.json',JSON.stringify(pj,null,2));
-          "
-          # Aggressively clear ALL caches so Remotion never serves a stale bundle
-          rm -rf node_modules/.cache ~/.cache/remotion ~/.cache/esbuild build/bundle ~/.remotion 2>/dev/null || true
           # Use a unique entrypoint path each render to bypass path-based cache keys
           TS=$(date +%s%N)
           cp src/index.ts "src/render_entry_${TS}.ts"
           npx remotion render "src/render_entry_${TS}.ts" MainDoc build/$OUT \
-            --props ../build/synced_manifest.json \
-            --width $WIDTH --height $HEIGHT --fps $FPS --crf=$CRF --x264-preset=$PRESET \
-            --concurrency=2 --timeout=120000
+            --width $WIDTH --height $HEIGHT --fps $FPS
         env:
-          RENDER_MODE: ${{ inputs.quality }}
           REMOTION_PUPPETEER_TIMEOUT: 120000
           REMOTION_CHROME_ARGS: "--no-sandbox --disable-dev-shm-usage"
 
