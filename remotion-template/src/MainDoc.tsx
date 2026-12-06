@@ -476,7 +476,7 @@ const OutlineMap = (props: Scene & { theme: ThemeCtx }) => {
           width: 700,
           height: 420,
           border: `3px solid ${props.theme.primary}`,
-          borderRadius: 50%,
+          borderRadius: "50%",
           position: "relative",
           boxShadow: `0 0 40px ${props.theme.primary}`,
           overflow: "hidden",
