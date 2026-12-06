@@ -128,7 +128,7 @@ jobs:
           # Use a unique entrypoint path each render to bypass path-based cache keys
           TS=$(date +%s%N)
           cp src/index.ts "src/render_entry_${TS}.ts"
-          npx remotion render "src/render_entry_${TS}.ts" MainDoc build/$OUT \
+          ./node_modules/.bin/remotion render "src/render_entry_${TS}.ts" MainDoc build/$OUT \
             --width $WIDTH --height $HEIGHT --fps $FPS
         env:
           REMOTION_PUPPETEER_TIMEOUT: 120000
