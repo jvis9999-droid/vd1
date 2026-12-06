@@ -70,7 +70,7 @@ export const MainDoc = () => {
                 <h1 style={{ color: s.accentColor, fontSize: 72, fontWeight: "bold", textTransform: "uppercase", textAlign: "center", maxWidth: 1400 }}>
                   {s.title}
                 </h1>
-                <p style={{ color: "#FFFFFF", fontSize: 36, textAlign: "center", maxWidth: 82% }}>
+                <p style={{ color: "#FFFFFF", fontSize: 36, textAlign: "center", maxWidth: "82%" }}>
                   {s.subtitle}
                 </p>
                 <p style={{ color: s.accentColor, fontSize: 28, marginTop: 20, textAlign: "center" }}>
