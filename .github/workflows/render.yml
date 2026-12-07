@@ -149,14 +149,15 @@ jobs:
 
       - name: Mux narration audio into rendered video (ffmpeg)
         run: |
-          # Mux full_narration.mp3 (from cloud_pipeline.py) into the rendered video
+          # Create output dir and mux narration into rendered video
+          mkdir -p output
           if [ -f remotion-template/public/assets/full_narration.mp3 ]; then
             ffmpeg -y -i remotion-template/build/$OUT -i remotion-template/public/assets/full_narration.mp3 \
               -c:v copy -c:a aac -shortest output/DRAFT_360p_with_audio.mp4
             mv output/DRAFT_360p_with_audio.mp4 output/DRAFT_360p.mp4
             echo "Muxed narration audio into DRAFT_360p.mp4"
           else
-            echo "No full_narration.mp3 found; skipping audio mux"
+            echo "No full_narration.mp3 found; copying render without audio"
             cp remotion-template/build/$OUT output/DRAFT_360p.mp4
           fi
 
