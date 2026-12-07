@@ -48,8 +48,7 @@ jobs:
           else
             echo "ffmpeg not found; installing via apt-get"
             sudo sed -i 's|mirror+file:/etc/apt/apt-mirrors.txt|http://archive.ubuntu.com/ubuntu/|g' /etc/apt/sources.list
-            sudo apt-get update -qq -o Acquire::Retries=1 || true
-            sudo apt-get install -y --fix-missing --no-install-recommends ffmpeg
+            sudo apt-get install -y --no-download --fix-missing --no-install-recommends ffmpeg
             echo "ffmpeg installed: $(ffmpeg -version | head -1)"
           fi
 
