@@ -9,6 +9,7 @@ import json
 import math
 import os
 import random
+import re
 import shutil
 import struct
 import subprocess
@@ -24,6 +25,18 @@ MEDIA_DIR = ROOT / "remotion-template" / "public" / "media"
 ASSETS = ROOT / "public" / "assets"
 WIKIMEDIA_API = "https://commons.wikimedia.org/w/api.php"
 USER_AGENT = "VidRushGoMotion/2.0 (https://github.com/jvis9999-droid/vd1)"
+WIKIMEDIA_NEGATIVE_KEYWORDS = (
+    "comic", "strip", "papyrus", "painting", "museum", "spain", "quebec",
+    "melbourne", "dubai", "palm jumeirah",
+)
+LOCAL_LANDMARK_TERMS = (
+    "forest city", "johor singapore causeway", "johor-singapore causeway",
+    "country garden", "tanjung kupang", "iskandar puteri",
+)
+MOVING_VIDEO_TERMS = (
+    "urban", "construction", "skyline", "ocean", "city", "apartment",
+    "reclamation", "crane", "coast", "mangrove", "fishing", "office",
+)
 FULLSCREEN_GRAPHICS = {
     "SilhouetteTerritoryMap", "ThesisStatementCard", "ActorNodeBoard",
     "TelemetryCurveAndGauge", "KineticQuoteCard", "InteractiveMapPin",
@@ -63,6 +76,35 @@ def short_query(scene):
         or scene.get("visual_subject") or "city skyline"
     )
     return " ".join(str(value).split()[:3]) or "city skyline"
+
+
+def wikimedia_blocked(value):
+    searchable = html.unescape(re.sub(r"<[^>]+>", " ", str(value))).lower()
+    return any(keyword in searchable for keyword in WIKIMEDIA_NEGATIVE_KEYWORDS)
+
+
+def local_landmark_query(query):
+    normalized = query.lower().replace("–", "-")
+    return any(term in normalized for term in LOCAL_LANDMARK_TERMS)
+
+
+def query_candidates(scene, query):
+    """Original concrete query plus three shorter, two-word video searches."""
+    words = query.split()
+    if any(term in query.lower() for term in ("construction", "reclamation", "crane")):
+        fallbacks = ["construction site", "building cranes", "urban construction"]
+    elif any(term in query.lower() for term in ("ocean", "coast", "mangrove", "fishing")):
+        fallbacks = ["coastal water", "ocean shoreline", "fishing boats"]
+    elif any(term in query.lower() for term in ("office", "financial", "currency")):
+        fallbacks = ["business office", "financial district", "modern office"]
+    else:
+        fallbacks = ["urban skyline", "city aerial", "city buildings"]
+    original = " ".join(words[:3])
+    candidates = [original]
+    if len(words) > 2:
+        candidates.append(" ".join(words[:2]))
+    candidates.extend(fallbacks)
+    return list(dict.fromkeys(candidate for candidate in candidates if candidate))[:4]
 
 
 def video_path(path):
@@ -152,7 +194,10 @@ def wikimedia_asset(query, index):
             "action": "query", "list": "search", "srsearch": query,
             "srnamespace": 6, "srlimit": 8, "format": "json",
         }).get("query", {}).get("search", [])
-        titles = [result["title"] for result in results if result.get("title")]
+        titles = [
+            result["title"] for result in results
+            if result.get("title") and not wikimedia_blocked(json.dumps(result, ensure_ascii=False))
+        ]
         if not titles:
             return None
         pages = request_json(WIKIMEDIA_API, {
@@ -163,6 +208,11 @@ def wikimedia_asset(query, index):
         for page in pages:
             for info in page.get("imageinfo", []):
                 metadata = info.get("extmetadata", {})
+                relevance_text = json.dumps(
+                    {"title": page.get("title", ""), "metadata": metadata}, ensure_ascii=False,
+                )
+                if wikimedia_blocked(relevance_text):
+                    continue
                 license_name = metadata.get("LicenseShortName", {}).get("value", "")
                 if not license_allowed(license_name):
                     continue
@@ -271,22 +321,8 @@ def pixabay_asset(query, index, want_video):
         return None
 
 
-def procedural_asset(scene, index, query):
-    label = html.escape((scene.get("title") or query).upper())
-    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080">
-<defs><pattern id="g" width="48" height="48" patternUnits="userSpaceOnUse"><path d="M48 0H0V48" fill="none" stroke="#00D2FF" opacity=".09"/></pattern></defs>
-<rect width="1920" height="1080" fill="#0B0E14"/><rect width="1920" height="1080" fill="url(#g)"/>
-<circle cx="1500" cy="260" r="150" fill="#00D2FF" opacity=".22"/>
-<g fill="#131822" stroke="#00D2FF" stroke-width="4"><rect x="180" y="420" width="280" height="450"/><rect x="540" y="230" width="330" height="640"/><rect x="960" y="380" width="260" height="490"/><rect x="1300" y="150" width="340" height="720"/></g>
-<path d="M100 910H1800" stroke="#00D2FF" stroke-width="8" stroke-dasharray="30 22"/>
-<text x="100" y="140" fill="#00D2FF" font-family="Arial,sans-serif" font-size="34" font-weight="700" letter-spacing="5">VIDRUSH / VISUAL EVIDENCE</text>
-<text x="100" y="200" fill="#F8FAFC" font-family="Arial,sans-serif" font-size="52" font-weight="900">{label}</text></svg>'''
-    destination = MEDIA_DIR / f"scene_{index:02d}_fallback.svg"
-    destination.write_text(svg, encoding="utf-8")
-    return {"media": f"media/{destination.name}", "media_type": "procedural_svg", "media_source": "GOMOTION STUDIO / PROCEDURAL FALLBACK"}
-
-
 def fetch_gomotion_media(scenes):
+    """Fetch relevant licensed media; never substitute wireframe placeholders."""
     if not scenes:
         raise RuntimeError("No scenes supplied to GoMotion media fetch")
     MEDIA_DIR.mkdir(parents=True, exist_ok=True)
@@ -296,22 +332,55 @@ def fetch_gomotion_media(scenes):
             scene["media_type"] = "graphic"
             scene["media_source"] = "GOMOTION STUDIO / ORIGINAL VECTOR"
             continue
+
         query = short_query(scene)
-        want_video = scene.get("media_kind") == "video" or scene.get("media_type") in ("video", "broll")
+        requested_video = scene.get("media_kind") == "video" or scene.get("media_type") in ("video", "broll")
+        landmark = local_landmark_query(query)
+        prefer_video = requested_video or any(term in query.lower() for term in MOVING_VIDEO_TERMS)
         asset = local_asset(scene, index, query)
-        providers = (pexels_asset, pixabay_asset, wikimedia_asset) if want_video else (wikimedia_asset, pexels_asset, pixabay_asset)
-        for provider in providers:
-            if asset:
-                break
-            asset = provider(query, index, want_video) if provider is not wikimedia_asset else provider(query, index)
+        if requested_video and asset and asset.get("media_type") != "video":
+            asset = None
+
+        # Exact local landmarks may fall back to Commons photos. Generic urban,
+        # construction, skyline, and ocean scenes always try moving clips first.
+        if not asset and prefer_video:
+            candidates = query_candidates(scene, query) if not landmark else [query]
+            for candidate in candidates:
+                for provider in (pexels_asset, pixabay_asset):
+                    asset = provider(candidate, index, True)
+                    if asset:
+                        break
+                if asset:
+                    break
+
+        if not asset and landmark and not requested_video:
+            asset = wikimedia_asset(query, index)
+
+        if not asset and not requested_video:
+            for candidate in query_candidates(scene, query)[:2] if not landmark else [query]:
+                for provider in (pexels_asset, pixabay_asset):
+                    asset = provider(candidate, index, False)
+                    if asset:
+                        break
+                if asset:
+                    break
+
         if not asset:
-            asset = procedural_asset(scene, index, query)
+            raise RuntimeError(
+                f"No licensed relevant {'video' if requested_video else 'media'} for scene "
+                f"{scene.get('id', index)} ('{query}'); procedural fallbacks are disabled"
+            )
+        if requested_video and (asset.get("media_type") != "video" or not str(asset.get("media", "")).lower().endswith(".mp4")):
+            raise RuntimeError(f"Scene {scene.get('id', index)} did not produce the required MP4 video")
+
         scene.update(asset)
         scene["media_query"] = query
+        if asset.get("media_type") == "video":
+            scene["media_kind"] = "video"
         log(f"Scene {index}: {asset['media_type']} / {query} / {asset['media_source']}")
         time.sleep(0.35)
 
-    # Transcode any downloaded WebM/Ogg to H.264 30fps MP4 for Remotion.
+    # Transcode downloaded WebM/Ogg/MOV to H.264 30fps MP4 for Remotion.
     for index, scene in enumerate(scenes, 1):
         media = scene.get("media", "")
         if not media or scene.get("media_type") != "video":
@@ -321,68 +390,24 @@ def fetch_gomotion_media(scenes):
             continue
         if src.suffix.lower() in (".webm", ".ogg", ".mov"):
             mp4 = src.with_suffix(".mp4")
-            if transcode_video(src, mp4):
-                scene["media"] = f"media/{mp4.name}"
-                scene["media_source"] = scene.get("media_source", "") + " (H.264 30fps)"
-                try:
-                    src.unlink()
-                except OSError:
-                    pass
-                log(f"Transcoded {src.name} -> {mp4.name}")
-
-
-def location_map_scene(scene, config):
-    mode = config.get("mode", "beacon")
-    label = config.get("location") or config.get("label") or scene.get("location") or "NEW LOCATION"
-    sentence = config.get("sentence") or (f"{label}. The spatial relationship matters here." if mode == "route" else f"{label}. Let's establish exactly where this is.")
-    return {
-        "id": f"{scene.get('id', 'scene')}-location",
-        "component": "SilhouetteTerritoryMap", "mode": mode,
-        "location": label, "region": config.get("region", label),
-        "fromLabel": config.get("fromLabel", config.get("from", "POINT A")),
-        "toLabel": config.get("toLabel", config.get("to", "POINT B")),
-        "distance": config.get("distance", "SPATIAL RELATIONSHIP"),
-        "relationship": config.get("relationship", "GEOGRAPHIC CONNECTION"),
-        "sentence": sentence, "durationInFrames": 135,
-        "media_type": "graphic", "bottom_caption": False, "transition": "dissolve",
-    }
+            if not transcode_video(src, mp4):
+                raise RuntimeError(f"Could not transcode {src.name} to H.264 MP4")
+            scene["media"] = f"media/{mp4.name}"
+            scene["media_source"] = scene.get("media_source", "") + " (H.264 30fps)"
+            try:
+                src.unlink()
+            except OSError:
+                pass
+            log(f"Transcoded {src.name} -> {mp4.name}")
 
 
 def apply_editorial_rules(manifest, scenes):
-    library = manifest.get("location_library", {})
-    expanded = []
-    for index, scene in enumerate(scenes):
-        expanded.append(scene)
-        if scene.get("component") == "SilhouetteTerritoryMap":
-            continue
-        trigger = scene.get("location_trigger")
-        sentence = scene.get("sentence", "").lower()
-        if not trigger:
-            for name, config in library.items():
-                if name.lower() in sentence:
-                    trigger = config
-                    break
-        if not trigger:
-            continue
-        next_scene = scenes[index + 1] if index + 1 < len(scenes) else {}
-        if next_scene.get("component") == "SilhouetteTerritoryMap":
-            continue
-        config = trigger if isinstance(trigger, dict) else library.get(trigger, {"location": str(trigger)})
-        expanded.append(location_map_scene(scene, config))
+    """Apply metadata only; never inject maps, placeholders, or recycled narration."""
+    expanded = list(scenes)
     for index, scene in enumerate(expanded):
         scene.setdefault("transition", TRANSITIONS[index % len(TRANSITIONS)])
         scene.setdefault("bottom_caption", False)
-    previous_graphic = False
-    real_between = 0
-    for scene in expanded:
-        graphic = scene.get("component") in FULLSCREEN_GRAPHICS or scene.get("media_type") == "graphic"
-        if graphic:
-            previous_graphic = True
-            real_between = 0
-        elif previous_graphic:
-            real_between += 1
     return expanded
-
 
 def report_editorial_metrics(scenes):
     total = max(1, len(scenes))

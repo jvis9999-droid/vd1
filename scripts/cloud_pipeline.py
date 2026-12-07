@@ -9,10 +9,10 @@ Modes:
 """
 
 import base64
-import html
 import json
 import mimetypes
 import os
+import re
 import subprocess
 import sys
 import time
@@ -49,6 +49,17 @@ WIKIMEDIA_API = "https://commons.wikimedia.org/w/api.php"
 MIN_IMAGE_WIDTH = 1280
 VISION_MIN_SCORE = 7
 VISION_MAX_FALLBACKS = 3
+FULLSCREEN_GRAPHICS = {
+    "ThesisStatementCard", "SilhouetteTerritoryMap", "ActorNodeBoard",
+    "TelemetryCurveAndGauge", "AnimatedBarChart", "KineticQuoteCard",
+    "InteractiveMapPin", "LegalDocHighlight",
+}
+REAL_MEDIA_COMPONENTS = {
+    "PunchInStatCounter", "TranslucentZoneOverlay", "SplitChecklistPanel",
+    "AnnotatedBrollFrame",
+}
+MIN_REAL_SCENES_BETWEEN_GRAPHICS = 2
+TTS_PRONUNCIATION_MAP = {"ghost": "gohst", "instant": "in-stunt"}
 
 
 def log(msg):
@@ -162,6 +173,8 @@ def tts_audio(scene, api_key):
 
 def _edge_tts_pcm(text, voice="en-US-AndrewNeural"):
     """Synthesize text to raw PCM (24000 Hz mono) via edge-tts + ffmpeg."""
+    for source, replacement in TTS_PRONUNCIATION_MAP.items():
+        text = re.sub(rf"\b{re.escape(source)}\b", replacement, text, flags=re.IGNORECASE)
     import tempfile
     import os
 
@@ -346,6 +359,54 @@ def refine_scenes_with_gemini(manifest, api_keys=None):
     return json.loads(raw)
 
 
+def validate_editorial_pacing(scenes):
+    """Reject placeholders, recycled narration, and graphics-heavy pacing."""
+    if not scenes:
+        raise ValueError("Manifest contains no scenes")
+    narrations = {}
+    graphic_count = 0
+    previous_graphic = None
+    for index, scene in enumerate(scenes):
+        scene_id = scene.get("id", f"scene-{index + 1}")
+        sentence = str(scene.get("sentence") or scene.get("narration") or "").strip()
+        if not sentence:
+            raise ValueError(f"{scene_id}: missing narration")
+        normalized = re.sub(r"[^a-z0-9]+", " ", sentence.lower()).strip()
+        if normalized in narrations:
+            raise ValueError(f"{scene_id}: narration duplicates {narrations[normalized]}")
+        narrations[normalized] = scene_id
+        visible_text = " ".join(str(scene.get(key, "")) for key in ("title", "label", "sentence"))
+        if "buffer scene" in visible_text.lower() or str(scene.get("title", "")).strip().upper() == "BUFFER":
+            raise ValueError(f"{scene_id}: placeholder text is forbidden")
+
+        graphic = scene.get("component") in FULLSCREEN_GRAPHICS or scene.get("media_type") == "graphic"
+        if graphic:
+            graphic_count += 1
+            if previous_graphic is not None:
+                real_between = sum(
+                    s.get("component") not in FULLSCREEN_GRAPHICS and s.get("media_type") != "graphic"
+                    for s in scenes[previous_graphic + 1:index]
+                )
+                if real_between < MIN_REAL_SCENES_BETWEEN_GRAPHICS:
+                    raise ValueError(
+                        f"{scene_id}: only {real_between} real-media scenes after "
+                        f"{scenes[previous_graphic].get('id')}; need at least 2"
+                    )
+            previous_graphic = index
+        elif scene.get("component") not in REAL_MEDIA_COMPONENTS and scene.get("media_type") not in ("photo", "video", "broll"):
+            raise ValueError(f"{scene_id}: non-graphic scene must use real video/photo media")
+
+    if graphic_count * 4 > len(scenes):
+        raise ValueError(
+            f"75/25 pacing violated: {graphic_count}/{len(scenes)} graphics; "
+            "full-screen graphics cannot exceed 25%"
+        )
+    log(
+        f"Validated {len(scenes) - graphic_count}/{len(scenes)} real-media scenes, "
+        f"{graphic_count} graphics, unique narration, and 2-scene graphic spacing"
+    )
+
+
 def prepare(api_keys=None):
     """Build synced_manifest.json.
 
@@ -383,22 +444,22 @@ def prepare(api_keys=None):
         reason = "no Gemini API key configured" if not api_keys else "scenes already structured"
         log(f"Skipping Gemini director pass ({reason}); using local project/manifest.json scenes")
 
-    # Apply location triggers, transition ratios, captions default, and graphic buffers.
+    # Normalize editorial metadata, then enforce the master-template contract.
     scenes = apply_editorial_rules(manifest, scenes)
+    validate_editorial_pacing(scenes)
     manifest["scenes"] = scenes
     manifest.setdefault("bottom_captions", False)
 
     # Persist (possibly refined) scenes so build_audio.py reads the current scene list.
     MANIFEST.write_text(json.dumps(manifest, indent=2))
 
-    # b) Fetch dynamic media (Wikimedia Commons / Pixabay) for every scene
-    #    into remotion-template/public/media/. Falls back to procedural SVG
-    #    illustrations when offline. Never fails the pipeline.
-    log("Fetching dynamic media for all scenes")
+    # b) Fetch licensed real media. Missing media fails loudly instead of
+    #    producing irrelevant procedural wireframes or blank scenes.
+    log("Fetching dynamic real media for all scenes")
     try:
         fetch_gomotion_media(scenes)
     except Exception as e:
-        log(f"Media fetch failed entirely: {e}; continuing without media")
+        raise RuntimeError(f"Real-media fetch failed; refusing a blank/procedural render: {e}") from e
 
     # Point the thumbnail at a real available media file so the 1280x720 still
     # never 404s (scene 1 is often a full-screen graphic with no media).
@@ -440,6 +501,7 @@ def prepare(api_keys=None):
     cursor = int(manifest.get("totalFrames") or 0)
     if cursor == 0 and synced_scenes:
         cursor = sum(int(s.get("durationInFrames", 0)) for s in synced_scenes)
+    validate_editorial_pacing(synced_scenes)
     report_editorial_metrics(synced_scenes)
 
     # Concatenate all per-scene narration into a single full_narration.mp3
@@ -489,7 +551,6 @@ def prepare(api_keys=None):
             attr_lines.append(f"{s.get('id', '?')}: {s['media_source']}")
     attr_lines.append("")
     attr_lines.append("Licenses: Wikimedia Commons / Pexels / Pixabay — CC0, Public Domain, CC-BY-3.0, CC-BY-4.0.")
-    attr_lines.append("Procedural fallback graphics are original GoMotion Studio vector art.")
     (ROOT / "ATTRIBUTION.txt").write_text("\n".join(attr_lines), encoding="utf-8")
     log("Wrote ATTRIBUTION.txt")
 
@@ -543,109 +604,6 @@ export const fps = {fps};
     MANIFEST_DATA_TS.write_text(ts_content)
     log(f"Wrote remotion-template/src/manifest-data.ts — {len(scenes_ts)} scenes")
 
-
-
-def procedural_media_fallback(scene, idx, query):
-    """Write a rich, high-contrast editorial SVG when no real photo is available."""
-    component = scene.get("component", "KineticQuoteCard")
-    label = html.escape((scene.get("title") or query or "FOREST CITY").upper())
-    if component == "InteractiveMapPin":
-        artwork = """
-  <path d="M0 250 L420 190 L690 320 L990 240 L1230 330 L1550 210 L1920 270 L1920 0 L0 0Z" fill="#294A3C"/>
-  <path d="M0 720 L330 630 L620 760 L940 660 L1280 790 L1580 640 L1920 730 L1920 1080 L0 1080Z" fill="#1C3C34"/>
-  <path d="M0 520 C420 390 720 640 1080 470 S1620 360 1920 490" fill="none" stroke="#38BDF8" stroke-width="90" opacity=".42"/>
-  <path d="M240 840 L720 560 L1110 610 L1540 350" fill="none" stroke="#F59E0B" stroke-width="10" stroke-dasharray="24 18"/>
-  <circle cx="1110" cy="610" r="170" fill="none" stroke="#F59E0B" stroke-width="12" opacity=".28"/>
-  <circle cx="1110" cy="610" r="100" fill="none" stroke="#F59E0B" stroke-width="14" opacity=".55"/>
-  <circle cx="1110" cy="610" r="34" fill="#F59E0B"/>
-  <circle cx="1110" cy="610" r="12" fill="#FFFFFF"/>
-"""
-    elif component == "AnimatedBarChart":
-        artwork = """
-  <g opacity=".9"><line x1="260" y1="820" x2="1700" y2="820" stroke="#8B949E" stroke-width="5"/>
-  <line x1="260" y1="250" x2="260" y2="820" stroke="#8B949E" stroke-width="5"/>
-  <rect x="410" y="300" width="220" height="520" fill="#F59E0B"/>
-  <rect x="790" y="650" width="220" height="170" fill="#EF4444"/>
-  <rect x="1170" y="740" width="220" height="80" fill="#F0F6FC"/>
-  <path d="M480 260 L870 560 L1260 700 L1580 790" fill="none" stroke="#EF4444" stroke-width="16"/>
-  <circle cx="480" cy="260" r="18" fill="#FFFFFF"/><circle cx="870" cy="560" r="18" fill="#FFFFFF"/><circle cx="1260" cy="700" r="18" fill="#FFFFFF"/></g>
-"""
-    elif component == "LegalDocHighlight":
-        artwork = """
-  <g transform="rotate(-5 960 540)"><rect x="460" y="170" width="1000" height="730" fill="#E7E0D2" opacity=".94"/>
-  <rect x="540" y="250" width="560" height="34" fill="#263445"/>
-  <rect x="540" y="340" width="760" height="20" fill="#64748B"/><rect x="540" y="400" width="690" height="20" fill="#64748B"/>
-  <rect x="540" y="460" width="740" height="20" fill="#64748B"/><rect x="540" y="540" width="510" height="52" fill="#F59E0B" opacity=".78"/>
-  <rect x="540" y="650" width="700" height="20" fill="#64748B"/><rect x="540" y="710" width="610" height="20" fill="#64748B"/>
-  <circle cx="1320" cy="760" r="86" fill="none" stroke="#EF4444" stroke-width="16"/><path d="M1260 760 L1380 760" stroke="#EF4444" stroke-width="14"/></g>
-"""
-    else:
-        artwork = """
-  <circle cx="1510" cy="230" r="110" fill="#F59E0B" opacity=".65"/>
-  <path d="M0 830 L1920 830" stroke="#38BDF8" stroke-width="110" opacity=".24"/>
-  <g fill="#26384A" stroke="#8B949E" stroke-width="4">
-  <rect x="120" y="430" width="250" height="400"/><rect x="420" y="250" width="280" height="580"/>
-  <rect x="760" y="370" width="230" height="460"/><rect x="1050" y="170" width="300" height="660"/>
-  <rect x="1410" y="390" width="260" height="440"/></g>
-  <g fill="#F59E0B" opacity=".78"><rect x="480" y="320" width="42" height="48"/><rect x="570" y="320" width="42" height="48"/>
-  <rect x="1110" y="250" width="48" height="54"/><rect x="1220" y="250" width="48" height="54"/>
-  <rect x="1110" y="350" width="48" height="54"/><rect x="1220" y="350" width="48" height="54"/>
-  <rect x="1470" y="470" width="48" height="54"/><rect x="1570" y="470" width="48" height="54"/></g>
-  <path d="M90 900 L1790 900" stroke="#F59E0B" stroke-width="8" stroke-dasharray="36 22"/>
-"""
-    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
-  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1D3347"/><stop offset="1" stop-color="#0D1117"/></linearGradient>
-  <pattern id="grid" width="120" height="120" patternUnits="userSpaceOnUse"><path d="M120 0H0V120" fill="none" stroke="#F59E0B" stroke-width="2" opacity=".13"/></pattern></defs>
-  <rect width="1920" height="1080" fill="url(#bg)"/><rect width="1920" height="1080" fill="url(#grid)"/>
-  {artwork}
-  <rect x="70" y="70" width="20" height="120" fill="#F59E0B"/>
-  <text x="120" y="130" fill="#F59E0B" font-family="Arial,sans-serif" font-size="34" font-weight="700" letter-spacing="5">SINKING ASSETS / VISUAL EVIDENCE</text>
-  <text x="120" y="185" fill="#F0F6FC" font-family="Arial,sans-serif" font-size="46" font-weight="900">{label}</text>
-</svg>"""
-    fpath = MEDIA_DIR / f"scene_{idx:02d}_fallback.svg"
-    fpath.write_text(svg, encoding="utf-8")
-    return f"media/{fpath.name}"
-
-
-def fetch_scene_media(scenes):
-    """Guarantee a topic-relevant local image for every scene.
-
-    Wikimedia Commons is attempted first with short concrete-noun queries. A
-    high-contrast procedural editorial SVG is written whenever search, download,
-    or validation fails, so no scene ever receives an empty media path.
-    """
-    if not scenes:
-        raise RuntimeError("No scenes supplied to media fetch")
-    MEDIA_DIR.mkdir(parents=True, exist_ok=True)
-    for idx, scene in enumerate(scenes):
-        scene_number = idx + 1
-        query = (
-            scene.get("search_query")
-            or scene.get("bg_image_query")
-            or scene.get("title")
-            or scene.get("visual_subject")
-            or "Forest City skyline"
-        )
-        concrete_query = " ".join(str(query).split()[:3]) or "city skyline"
-        photo_path = MEDIA_DIR / f"scene_{scene_number}.jpg"
-        media_path = None
-        try:
-            media_bytes = fetch_best_image(concrete_query, None)
-            if media_bytes and len(media_bytes) > 4096:
-                photo_path.write_bytes(media_bytes)
-                media_path = f"media/{photo_path.name}"
-                scene["media_type"] = "photo"
-                log(f"Wikimedia photo for scene {scene_number}: '{concrete_query}' -> {media_path}")
-        except Exception as exc:
-            log(f"Wikimedia failed for scene {scene_number} ('{concrete_query}'): {exc}")
-        if not media_path:
-            media_path = procedural_media_fallback(scene, scene_number, concrete_query)
-            scene["media_type"] = "procedural_svg"
-            log(f"Procedural high-contrast media for scene {scene_number} -> {media_path}")
-        scene["media"] = media_path
-        scene["visual_subject"] = scene.get("visual_subject") or concrete_query
-        if idx < len(scenes) - 1:
-            time.sleep(1)
 
 
 def concat():

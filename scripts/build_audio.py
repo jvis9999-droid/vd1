@@ -5,7 +5,7 @@ build_audio.py — 3-mode audio switcher for vidrush documentary.
 Modes (set "audio_engine" in project/manifest.json; default "edge-tts"):
 
   1. edge-tts  (default): free, zero-quota .mp3 narration via Microsoft edge-tts.
-     Voice: en-US-AndrewMultilingualNeural, rate: -4%.
+     Voice: en-US-AndrewNeural, rate: -4%.
      Produces exact word-level timestamps (.vtt) via WordBoundary events.
 
   2. ai-studio: Gemini TTS (gemini-2.5-flash-preview-tts) with automatic
@@ -40,7 +40,7 @@ MANIFEST = ROOT / "project" / "manifest.json"
 ASSETS = ROOT / "public" / "assets"
 FPS = 30
 
-DEFAULT_VOICE = "en-US-AndrewMultilingualNeural"
+DEFAULT_VOICE = "en-US-AndrewNeural"
 DEFAULT_RATE = "-4%"
 GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts"
 
@@ -69,8 +69,9 @@ def narration_text(text):
     return text
 
 
-TTS_PRONUNCIATION_OVERRIDES = {
-    "ghost": "goast",
+TTS_PRONUNCIATION_MAP = {
+    "ghost": "gohst",
+    "instant": "in-stunt",
     "Forest City": "Forest City",
     "Johor": "Johor",
     "Iskandar": "Iskandar",
@@ -79,8 +80,8 @@ TTS_PRONUNCIATION_OVERRIDES = {
 
 def spoken_text(text):
     """Apply pronunciation overrides to TTS input only; screen text unchanged."""
-    for spoken, replacement in TTS_PRONUNCIATION_OVERRIDES.items():
-        text = text.replace(spoken, replacement)
+    for source, replacement in TTS_PRONUNCIATION_MAP.items():
+        text = re.sub(rf"\b{re.escape(source)}\b", replacement, text, flags=re.IGNORECASE)
     return text
 
 
@@ -287,7 +288,8 @@ def build():
                 out_vtt.write_text("WEBVTT\n\n", encoding="utf-8")
                 log(f"edge-tts: {sid} (silent placeholder, no sentence)")
             else:
-                tts_edge(sentence, out_mp3, out_vtt)
+                voice = scene.get("voice") or manifest.get("tts_voice") or DEFAULT_VOICE
+                tts_edge(sentence, out_mp3, out_vtt, voice=voice)
                 log(f"edge-tts: {sid} ({len(sentence.split())} words)")
 
         elif engine == "ai-studio":
