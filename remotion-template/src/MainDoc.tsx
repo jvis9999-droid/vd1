@@ -38,6 +38,7 @@ const KenBurnsBG = (props: { media?: string }) => {
   if (!media) return null;
   // TEMP-ISOLATION: disable media background to test base render
   return null;
+};
 
 /* ---------- Bold bottom subtitles / captions ---------- */
 const BottomCaption = (props: { text?: string }) => {
