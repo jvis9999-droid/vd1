@@ -58,8 +58,8 @@ jobs:
           if command -v edge-tts >/dev/null 2>&1; then
             echo "edge-tts already present: $(edge-tts --version)"
           else
-            echo "ffmpeg not found; installing edge-tts npm package"
-            sudo npm install -g edge-tts
+            echo "Installing edge-tts Python package"
+            pip install edge-tts
             echo "edge-tts installed: $(edge-tts --version)"
           fi
 
