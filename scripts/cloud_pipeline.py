@@ -291,43 +291,83 @@ def wikimedia_image_info(titles):
 
 
 def fetch_best_image(query, api_key):
-    """Fetch the top landscape image (width >= 1280) for a query via Wikimedia Commons."""
-    results = wikimedia_search(query)
-    titles = [r["title"] for r in results if r.get("title")]
-    infos = wikimedia_image_info(titles)
-    # Filter landscape, wide enough
-    candidates = [
-        i
-        for i in infos
-        if i.get("url")
-        and i.get("width", 0) >= MIN_IMAGE_WIDTH
-        and i.get("height", 0) > 0
-        and i["width"] >= i["height"]
-    ]
-    if not candidates:
-        return None
-    # Pick the widest candidate
-    candidates.sort(key=lambda i: i["width"], reverse=True)
-    top = candidates[0]
+    """Fetch a hi-res landscape photo via Wikimedia Commons.
+
+    Tries multiple query variations and retries persistently with exponential
+    backoff on any error (including HTTP 429 rate limiting) so the cloud
+    render reliably obtains a real photo even when the shared runner IP is
+    throttled. Falls back to lower width thresholds if needed.
+    """
+    # Build a shortlist of 2-3 concrete-noun query variations (never sentences).
+    words = query.split()
+    queries = []
+    if len(words) >= 2:
+        queries.append(" ".join(words[:2]))
+    queries.append(query)
+    if len(words) >= 3:
+        queries.append(" ".join(words[:3]))
+    # De-dupe while preserving order.
+    seen = set()
+    queries = [q for q in queries if not (q in seen or seen.add(q))]
+
+    width_floors = [MIN_IMAGE_WIDTH, 960, 640]  # relax resolution if needed
+
     headers = {
         "User-Agent": "SinkingAssetsRenderEngine/1.0 (https://github.com/jvis9999-droid/vd1; contact: vidrush@local)"
     }
-    last_err = None
-    for attempt in range(3):
-        req = urllib.request.Request(top["url"], headers=headers)
-        try:
-            with urllib.request.urlopen(req, timeout=90) as resp:
-                return resp.read()
-        except Exception as e:
-            last_err = e
-            msg = str(e)
-            if "429" in msg and attempt < 2:
-                wait = 2 * (attempt + 1)
-                log(f"Image download 429 for '{query}', retrying in {wait}s")
-                time.sleep(wait)
+
+    for floor in width_floors:
+        for q in queries:
+            # Search + pick a candidate, retrying on 429 / transient errors.
+            titles = []
+            last_err = None
+            for attempt in range(6):
+                try:
+                    results = wikimedia_search(q)
+                    titles = [r["title"] for r in results if r.get("title")]
+                    break
+                except Exception as e:
+                    last_err = e
+                    msg = str(e)
+                    if "429" in msg and attempt < 5:
+                        wait = min(30, 2 ** (attempt + 1))
+                        log(f"Wikimedia search 429 for '{q}', retrying in {wait}s")
+                        time.sleep(wait)
+                        continue
+                    break
+            if not titles:
                 continue
-            break
-    log(f"Image download failed for '{query}': {last_err}")
+
+            infos = wikimedia_image_info(titles)
+            candidates = [
+                i
+                for i in infos
+                if i.get("url")
+                and i.get("width", 0) >= floor
+                and i.get("height", 0) > 0
+                and i["width"] >= i["height"]
+            ]
+            if not candidates:
+                continue
+            candidates.sort(key=lambda i: i["width"], reverse=True)
+            top = candidates[0]
+
+            # Download the image, retrying on 429 / transient errors.
+            for attempt in range(6):
+                req = urllib.request.Request(top["url"], headers=headers)
+                try:
+                    with urllib.request.urlopen(req, timeout=90) as resp:
+                        return resp.read()
+                except Exception as e:
+                    last_err = e
+                    msg = str(e)
+                    if "429" in msg and attempt < 5:
+                        wait = min(30, 2 ** (attempt + 1))
+                        log(f"Image download 429 for '{q}', retrying in {wait}s")
+                        time.sleep(wait)
+                        continue
+                    break
+    log(f"Image fetch failed for '{query}': {last_err}")
     return None
 
 
@@ -702,9 +742,9 @@ def fetch_scene_media(scenes):
             s["visual_subject"] = s.get("visual_subject", query_2word)
         else:
             log(f"WARNING: no media available for scene {scene_number} ('{query_2word}')")
-        # Be polite to Wikimedia Commons: small delay between scene fetches.
+        # Be polite to Wikimedia Commons: delay between scene fetches to avoid 429.
         if idx < len(scenes) - 1:
-            time.sleep(1)
+            time.sleep(2)
 
 
 def concat():
