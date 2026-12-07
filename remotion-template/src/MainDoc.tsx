@@ -36,44 +36,8 @@ const KenBurnsBG = (props: { media?: string }) => {
   const { media } = props;
   const frame = useCurrentFrame();
   if (!media) return null;
-  const zoom = interpolate(frame, [0, 90], [1, 1.12]);
-  return (
-    <div
-      style={{
-        position: "absolute",
-        top: 0,
-        left: 0,
-        width: "100%",
-        height: "100%",
-        overflow: "hidden",
-      }}
-    >
-      <Img
-        src={staticFile(`/${media}`)}
-        style={{
-          width: "100%",
-          height: "100%",
-          objectFit: "cover",
-          transform: `scale(${zoom})`,
-          opacity: 0.62,
-        }}
-      />
-      {/* Dark gradient vignette (darkens edges, keeps center readable) */}
-      <div
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          width: "100%",
-          height: "100%",
-          background:
-            "radial-gradient(circle at center, transparent 35%, rgba(0,0,0,0.35) 70%, rgba(0,0,0,0.6) 100%)",
-          pointerEvents: "none",
-        }}
-      />
-    </div>
-  );
-};
+  // TEMP-ISOLATION: disable media background to test base render
+  return null;
 
 /* ---------- Bold bottom subtitles / captions ---------- */
 const BottomCaption = (props: { text?: string }) => {
