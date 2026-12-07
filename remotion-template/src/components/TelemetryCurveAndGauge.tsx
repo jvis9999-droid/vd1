@@ -26,7 +26,7 @@ export const TelemetryCurveAndGauge = ({
   const end = points[points.length - 1];
 
   return (
-    <div style={{ position: "absolute", inset: 0, overflow: "hidden", background: brand.obsidian, color: brand.white, fontFamily: brand.font }}>
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden", background: brand.obsidian, color: brand.white, fontFamily: brand.font, filter: "contrast(1.14) brightness(1.10)" }}>
       <div style={{ position: "absolute", inset: 0, ...cadGrid }} />
       <div style={{ position: "absolute", top: 68, left: 82, color: brand.cyan, fontSize: 25, fontWeight: 900, letterSpacing: 5 }}>{label}</div>
       <svg viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>

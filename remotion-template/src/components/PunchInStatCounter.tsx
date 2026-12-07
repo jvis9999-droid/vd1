@@ -38,12 +38,13 @@ export const PunchInStatCounter = ({
         padding: "28px 34px",
         boxSizing: "border-box",
         textAlign: centered ? "center" : "right",
-        background: "rgba(11,14,20,.80)",
+        background: "rgba(248,250,252,.96)",
+        color: brand.obsidian,
         borderTop: `5px solid ${brand.cyan}`,
         boxShadow: "0 18px 60px rgba(0,0,0,.52)",
         opacity,
       }}>
-        <div style={{ color: brand.white, fontSize: centered ? 154 : 108, lineHeight: 1, fontWeight: 900, letterSpacing: -5, textShadow: "0 0 34px rgba(0,210,255,.24)" }}>
+        <div style={{ color: brand.obsidian, fontSize: centered ? 154 : 108, lineHeight: 1, fontWeight: 900, letterSpacing: -5, textShadow: "none" }}>
           {prefix}{formatted}{suffix}
         </div>
         <div style={{ marginTop: 20, color: brand.cyan, fontSize: 28, fontWeight: 900, letterSpacing: 4, textTransform: "uppercase" }}>{label}</div>

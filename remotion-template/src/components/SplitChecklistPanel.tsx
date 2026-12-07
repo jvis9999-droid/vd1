@@ -27,7 +27,7 @@ export const SplitChecklistPanel = ({
           })}
         </div>
       </div>
-      <div style={{ position: "absolute", right: 54, bottom: 54, padding: "14px 20px", background: "rgba(11,14,20,.82)", borderLeft: `5px solid ${brand.cyan}`, color: brand.white, fontSize: 22, fontWeight: 900, letterSpacing: 3 }}>{rightLabel}</div>
+      <div style={{ position: "absolute", right: 54, bottom: 54, padding: "14px 20px", background: "rgba(248,250,252,.96)", color: brand.obsidian, borderLeft: `5px solid ${brand.cyan}`, fontSize: 22, fontWeight: 900, letterSpacing: 3 }}>{rightLabel}</div>
     </div>
   );
 };

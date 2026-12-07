@@ -27,7 +27,7 @@ export const SilhouetteTerritoryMap = ({
   const routeOffset = interpolate(frame, [0, 75], [640, 0], clamp);
 
   return (
-    <div style={{ position: "absolute", inset: 0, overflow: "hidden", background: brand.obsidian, color: brand.white, fontFamily: brand.font }}>
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden", background: brand.obsidian, color: brand.white, fontFamily: brand.font, filter: "contrast(1.14) brightness(1.10)" }}>
       <div style={{ position: "absolute", inset: 0, ...cadGrid }} />
       <div style={{ position: "absolute", top: 72, left: 84, zIndex: 3 }}>
         <div style={{ color: brand.cyan, fontSize: 25, fontWeight: 900, letterSpacing: 5 }}>LOCATION / {mode === "route" ? "RELATIONSHIP" : "TARGET"}</div>

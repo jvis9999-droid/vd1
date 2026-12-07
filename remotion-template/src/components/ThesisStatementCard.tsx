@@ -29,7 +29,7 @@ export const ThesisStatementCard = ({
       <div style={{ position: "absolute", inset: 0, padding: "92px 120px", boxSizing: "border-box", display: "flex", flexDirection: "column", justifyContent: "center" }}>
         <div style={{ color: brand.cyan, fontSize: 27, fontWeight: 900, letterSpacing: 6, textTransform: "uppercase" }}>{eyebrow}</div>
         <div style={{ width: rule, height: 5, margin: "30px 0 48px", background: brand.cyan }} />
-        <div style={{ maxWidth: 1570, fontSize: 86, lineHeight: 1.14, fontWeight: 900, letterSpacing: -3, textTransform: "uppercase", opacity, transform: `translateY(${translateY}px)` }}>
+        <div style={{ maxWidth: 1570, fontSize: 86, lineHeight: 1.14, fontWeight: 900, letterSpacing: -3, textTransform: "uppercase", opacity, transform: `translateY(${translateY}px)`, filter: "contrast(1.12) brightness(1.08)" }}>
           {parts.map((part, partIndex) => (
             <span key={partIndex} style={partIndex === 1 && index >= 0 ? { background: brand.cyan, color: brand.obsidian, padding: "0 16px", boxDecorationBreak: "clone" } : {}}>
               {part}

@@ -32,7 +32,7 @@ export const ActorNodeBoard = ({
   const cardHeight = 260;
 
   return (
-    <div style={{ position: "absolute", inset: 0, overflow: "hidden", background: brand.obsidian, fontFamily: brand.font, color: brand.white }}>
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden", background: brand.obsidian, fontFamily: brand.font, color: brand.white, filter: "contrast(1.14) brightness(1.10)" }}>
       <div style={{ position: "absolute", inset: 0, ...cadGrid }} />
       <div style={{ position: "absolute", top: 64, left: 80, color: brand.cyan, fontSize: 25, fontWeight: 900, letterSpacing: 5 }}>RELATIONSHIP MAP</div>
       <div style={{ position: "absolute", top: 102, left: 80, fontSize: 48, fontWeight: 900 }}>{title}</div>
@@ -52,7 +52,7 @@ export const ActorNodeBoard = ({
         const src = imageSrc(actor.image);
         return (
           <div key={`${actor.name}-${index}`} style={{ position: "absolute", left: pos.x, top: pos.y, width: cardWidth, height: cardHeight, display: "flex", background: "rgba(19,24,34,.96)", border: "2px solid #334155", borderTop: `5px solid ${brand.cyan}`, boxShadow: "0 18px 50px rgba(0,0,0,.45)", opacity }}>
-            <div style={{ width: 128, flexShrink: 0, display: "grid", placeItems: "center", overflow: "hidden", background: "#1C2735", color: brand.cyan, fontSize: 46, fontWeight: 900 }}>
+            <div style={{ width: 128, height: 128, flexShrink: 0, display: "grid", placeItems: "center", overflow: "hidden", background: brand.cyan, color: brand.obsidian, fontSize: 46, fontWeight: 900 }}>
               {src ? <Img src={src} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : actor.name.split(/\s+/).map((word) => word[0]).join("").slice(0, 3)}
             </div>
             <div style={{ padding: "30px 24px", display: "flex", flexDirection: "column", justifyContent: "center" }}>
