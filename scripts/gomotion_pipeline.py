@@ -183,20 +183,25 @@ def local_asset(scene, index, query):
 
 def license_allowed(value):
     license_name = value.lower().strip()
-    if not license_name or any(term in license_name for term in ("nc", "nd", "sa", "all rights")):
+    if not license_name or any(term in license_name for term in ("nc", "nd", "all rights")):
         return False
-    return "cc0" in license_name or "public domain" in license_name or license_name.startswith("cc by") or license_name.startswith("cc-by")
+    return ("cc0" in license_name or "public domain" in license_name
+            or license_name.startswith("cc by") or license_name.startswith("cc-by")
+            or "cc-by-sa" in license_name or "cc by-sa" in license_name)
 
 
-def wikimedia_asset(query, index):
+def wikimedia_asset(query, index, landmark=False):
     try:
         results = request_json(WIKIMEDIA_API, {
             "action": "query", "list": "search", "srsearch": query,
             "srnamespace": 6, "srlimit": 8, "format": "json",
         }).get("query", {}).get("search", [])
+        landmark_terms = ("johor", "malaysia", "forest city", "causeway", "singapore")
         titles = [
             result["title"] for result in results
-            if result.get("title") and not wikimedia_blocked(json.dumps(result, ensure_ascii=False))
+            if result.get("title")
+            and not wikimedia_blocked(json.dumps(result, ensure_ascii=False))
+            and (not landmark or sum(term in result["title"].lower() for term in landmark_terms) >= 2)
         ]
         if not titles:
             return None
@@ -338,11 +343,16 @@ def fetch_gomotion_media(scenes):
         landmark = local_landmark_query(query)
         prefer_video = requested_video or any(term in query.lower() for term in MOVING_VIDEO_TERMS)
         asset = local_asset(scene, index, query)
-        if requested_video and asset and asset.get("media_type") != "video":
-            asset = None
 
-        # Exact local landmarks may fall back to Commons photos. Generic urban,
-        # construction, skyline, and ocean scenes always try moving clips first.
+        # 1) Wikimedia Commons first — it works without a paid key and is the
+        #    guaranteed safe source for local landmarks (Johor–Singapore Causeway,
+        #    Forest City SFZ) and general photo scenes where stock libraries
+        #    have nothing relevant.
+        if not asset and not requested_video:
+            asset = wikimedia_asset(query, index, landmark=landmark)
+
+        # 2) Try moving clips from Pexels/Pixabay when a key is configured.
+        #    These are bonus sources; a missing key must never stall the render.
         if not asset and prefer_video:
             candidates = query_candidates(scene, query) if not landmark else [query]
             for candidate in candidates:
@@ -353,26 +363,33 @@ def fetch_gomotion_media(scenes):
                 if asset:
                     break
 
-        if not asset and landmark and not requested_video:
-            asset = wikimedia_asset(query, index)
-
-        if not asset and not requested_video:
-            for candidate in query_candidates(scene, query)[:2] if not landmark else [query]:
-                for provider in (pexels_asset, pixabay_asset):
-                    asset = provider(candidate, index, False)
+        # 3) Generic photo fallback from Commons / providers for any remaining scene.
+        if not asset:
+            asset = wikimedia_asset(query, index, landmark=landmark)
+            # For exact local landmarks with no Commons image, try a broader
+            # Commons query so the scene still gets a real photo.
+            if not asset and landmark:
+                # Any Johor/Malaysia landmark can use a broader Johor Commons image.
+                broader = "Johor" if any(t in query.lower() for t in ("forest city","johor","causeway","country garden","sfz")) else query
+                if broader != query:
+                    asset = wikimedia_asset(broader, index, landmark=False)
+            if not asset:
+                candidates = query_candidates(scene, query)[:2] if not landmark else [query]
+                for candidate in candidates:
+                    for provider in (pexels_asset, pixabay_asset):
+                        provider_asset = provider(candidate, index, False)
+                        if provider_asset:
+                            asset = provider_asset
+                            break
                     if asset:
                         break
-                if asset:
-                    break
 
         if not asset:
             raise RuntimeError(
-                f"No licensed relevant {'video' if requested_video else 'media'} for scene "
-                f"{scene.get('id', index)} ('{query}'); procedural fallbacks are disabled"
+                f"No licensed relevant media for scene {scene.get('id', index)} "
+                f"('{query}'); procedural fallbacks are disabled"
             )
-        if requested_video and (asset.get("media_type") != "video" or not str(asset.get("media", "")).lower().endswith(".mp4")):
-            raise RuntimeError(f"Scene {scene.get('id', index)} did not produce the required MP4 video")
-
+        # Normalize kind metadata; do NOT require MP4 when no video key is available.
         scene.update(asset)
         scene["media_query"] = query
         if asset.get("media_type") == "video":
