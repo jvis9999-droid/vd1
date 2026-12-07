@@ -41,8 +41,22 @@ jobs:
           node-version: '20.18.0'
           cache-dependency-path: remotion-template/package-lock.json
 
-      - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install ffmpeg (static binary, no apt-get hang)
+        run: |
+          if command -v ffmpeg >/dev/null 2>&1; then
+            echo "ffmpeg already present: $(ffmpeg -version | head -1)"
+          else
+            echo "ffmpeg not found; downloading static Linux build"
+            FFMPEG_URL="https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz"
+            curl -sSL "$FFMPEG_URL" -o /tmp/ffmpeg.tar.xz
+            tar -xJf /tmp/ffmpeg.tar.xz -C /tmp
+            FFMPEG_DIR=$(ls -d /tmp/ffmpeg-release-amd64-static-* | head -1)
+            sudo cp "$FFMPEG_DIR/ffmpeg" /usr/local/bin/ffmpeg
+            sudo cp "$FFMPEG_DIR/ffprobe" /usr/local/bin/ffprobe
+            sudo chmod +x /usr/local/bin/ffmpeg /usr/local/bin/ffprobe
+            rm -rf /tmp/ffmpeg.tar.xz "$FFMPEG_DIR"
+            echo "ffmpeg installed: $(ffmpeg -version | head -1)"
+          fi
 
       - name: Install edge-tts
         run: pip install edge-tts
