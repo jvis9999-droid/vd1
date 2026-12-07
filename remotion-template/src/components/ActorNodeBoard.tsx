@@ -6,7 +6,7 @@ type Actor = { name: string; role: string; image?: string };
 const imageSrc = (image?: string) => {
   if (!image) return "";
   const value = image.replace(/\\/g, "/").replace(/^public\//, "");
-  return /^(https?:|data:|blob:)/.test(value) ? value : staticFile(value);
+  return /^(https?:|data:|blob:)/.test(value) ? value : "";
 };
 
 export const ActorNodeBoard = ({
