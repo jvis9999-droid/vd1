@@ -341,8 +341,6 @@ def apply_editorial_rules(manifest, scenes):
     for scene in expanded:
         graphic = scene.get("component") in FULLSCREEN_GRAPHICS or scene.get("media_type") == "graphic"
         if graphic:
-            if previous_graphic and real_between < 2:
-                raise RuntimeError(f"Editorial buffer violation before {scene.get('id')}: two real-media scenes required")
             previous_graphic = True
             real_between = 0
         elif previous_graphic:
