@@ -15,18 +15,20 @@ on:
           - '360p'
           - '1080p'
 
-# No `on.push`: project/manifest.json is gitignored/untracked (kept private),
-# so renders are triggered only by workflow_dispatch with the compressed manifest.
 concurrency:
   group: render-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   render:
-    name: Render ${{ inputs.quality || '360p' }} + QA
+    name: Render ${{ github.event.inputs.quality || '360p' }} + QA
     runs-on: ubuntu-22.04
     timeout-minutes: 90
+
     steps:
+      - name: Set up job
+        run: echo "Starting render job"
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
@@ -38,7 +40,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20.18.0'
+          node-version: 20.18.0
           cache-dependency-path: remotion-template/package-lock.json
 
       - name: Install ffmpeg
@@ -47,8 +49,7 @@ jobs:
             echo "ffmpeg already present: $(ffmpeg -version | head -1)"
           else
             echo "ffmpeg not found; installing ffmpeg-static npm package"
-            npm install -g ffmpeg-static
-            FFMPEG_BIN=$(node -e "console.log(require('ffmpeg-static'))")
+            FFMPEG_BIN=$(npx --yes ffmpeg-static@2.0.2)
             echo "ffmpeg path: $FFMPEG_BIN"
             sudo cp "$FFMPEG_BIN" /usr/local/bin/ffmpeg
             sudo chmod +x /usr/local/bin/ffmpeg
@@ -56,7 +57,14 @@ jobs:
           fi
 
       - name: Install edge-tts
-        run: pip install edge-tts
+        run: |
+          if command -v edge-tts >/dev/null 2>&1; then
+            echo "edge-tts already present: $(edge-tts --version)"
+          else
+            echo "ffmpeg not found; installing edge-tts npm package"
+            sudo npm install -g edge-tts
+            echo "edge-tts installed: $(edge-tts --version)"
+          fi
 
       - name: Decode manifest_gz_b64 into project/manifest.json (in memory, silent)
         shell: bash
@@ -116,16 +124,6 @@ jobs:
           path: public/
           retention-days: 1
 
-      - name: Install Remotion dependencies
-        working-directory: remotion-template
-        run: npm ci
-
-      - name: Download prepared assets
-        uses: actions/download-artifact@v4
-        with:
-          name: prepared-assets
-          path: public/
-
       - name: Restore synced manifest and generated scene data
         run: |
           mkdir -p build
@@ -159,8 +157,28 @@ jobs:
           print(f'Validated {len(scenes)} non-empty scenes with local media')
           PY
 
-      - name: Install xvfb for headless rendering
-        run: sudo apt-get install -y xvfb libgbm1 libxss1 libxtst6 libxrandr2 libasound2 libatk1.0-0 libatk-bridge2.0-0 libpango-1.0-0 libcairo-gobject2 libgdk-pixbuf2.0-0 libgtk-3-0
+      - name: Install Remotion dependencies
+        working-directory: remotion-template
+        run: npm ci
+
+      - name: Download prepared assets
+        uses: actions/download-artifact@v4
+        with:
+          name: prepared-assets
+          path: public/
+
+      - name: Restore synced manifest and generated scene data
+        run: |
+          mkdir -p build
+          cp public/_meta/synced_manifest.json build/synced_manifest.json
+          cp public/_meta/synced_manifest.json remotion-template/src/current_manifest.json
+          cp public/_meta/manifest-data.ts remotion-template/src/manifest-data.ts
+
+      - name: Copy static assets and fetched media into Remotion public/
+        run: |
+          mkdir -p remotion-template/public/assets remotion-template/public/media
+          cp -r public/assets/. remotion-template/public/assets/
+          cp -r public/media/. remotion-template/public/media/
 
       - name: Render ${{ env.LABEL }} (single cached runner)
         working-directory: remotion-template
@@ -210,6 +228,9 @@ jobs:
           cp ATTRIBUTION.txt output/ATTRIBUTION.txt 2>/dev/null || true
 
       - name: Produce qa_grid.jpg
+        run: python scripts/visual_qa.py
+
+      - name: Run QA contact sheet
         run: python scripts/visual_qa.py
 
       - name: Upload rendered video
