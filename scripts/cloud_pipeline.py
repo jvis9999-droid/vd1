@@ -506,9 +506,12 @@ def prepare(api_keys=None):
 
     # b) Fetch dynamic media (Wikimedia Commons / Pixabay) for every scene
     #    into remotion-template/public/media/. Falls back to procedural SVG
-    #    illustrations when offline.
+    #    illustrations when offline. Never fails the pipeline.
     log("Fetching dynamic media for all scenes")
-    fetch_scene_media(scenes)
+    try:
+        fetch_scene_media(scenes)
+    except Exception as e:
+        log(f"Media fetch failed entirely: {e}; continuing without media")
 
     # c) Audio generation via scripts/build_audio.py (edge-tts default).
     #    Generates public/assets/<scene-id>.mp3 + .vtt and updates
