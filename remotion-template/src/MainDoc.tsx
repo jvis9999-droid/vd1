@@ -4,6 +4,7 @@ import {
   staticFile,
   interpolate,
   useCurrentFrame,
+  useVideoConfig,
   Easing,
   Spring,
 } from "remotion";
@@ -369,6 +370,7 @@ const components: Record<string, React.FC<any>> = {
 };
 
 export const MainDoc = () => {
+  const { width, height } = useVideoConfig();
   const sceneCount = scenes.length;
   const perScene = Math.floor(durationInFrames / sceneCount);
   const frame = useCurrentFrame();
@@ -391,16 +393,15 @@ export const MainDoc = () => {
                 <div
                   style={{
                     backgroundColor: themeCtx.background,
-                    width: "100%",
-                    height: "100%",
-                    minHeight: "1080px",
+                    width: width,
+                    height: height,
                     padding: 48,
                     boxSizing: "border-box",
                     position: "relative",
                   }}
                 >
-                  <KenBurnsBg media={scene.media} />
-                  <Comp {...scene} theme={themeCtx} />
+                  <KenBurnsBG media={scene.media} />
+                  <Comp {...resolved} theme={themeCtx} />
                 </div>
               </TS_Transition>
             </TransitionSeries.Sequence>

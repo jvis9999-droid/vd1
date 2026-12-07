@@ -139,7 +139,7 @@ jobs:
           cp src/index.ts "src/render_entry_${TS}.ts"
           ./node_modules/.bin/remotion render "src/render_entry_${TS}.ts" MainDoc build/$OUT \
             --props ../build/synced_manifest.json \
-            --width $WIDTH --height $HEIGHT --fps $FPS --scale=$SCALE --crf=$CRF --x264-preset=$PRESET \
+            --width $WIDTH --height $HEIGHT --fps $FPS --crf=$CRF --x264-preset=$PRESET \
             --concurrency=2 --timeout=120000 --gl=angle
         env:
           RENDER_MODE: ${{ inputs.quality }}
