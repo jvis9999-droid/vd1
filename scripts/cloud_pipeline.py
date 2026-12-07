@@ -403,15 +403,15 @@ def prepare(api_keys=None):
     # Point the thumbnail at a real available media file so the 1280x720 still
     # never 404s (scene 1 is often a full-screen graphic with no media).
     thumb = manifest.get("thumbnail", {}) or {}
-    if not thumb.get("image"):
-        for s in scenes:
-            m = s.get("media", "")
-            if m and s.get("media_type") in ("photo", "video") and not m.endswith("_fallback.svg"):
-                thumb["image"] = m
-                break
-        if thumb.get("image"):
-            manifest["thumbnail"] = thumb
-            log(f"Thumbnail image set to {thumb['image']}")
+    real_image = ""
+    for s in scenes:
+        m = s.get("media", "")
+        if m and s.get("media_type") in ("photo", "video") and not m.endswith("_fallback.svg"):
+            real_image = m
+            break
+    thumb["image"] = real_image
+    manifest["thumbnail"] = thumb
+    log(f"Thumbnail image set to {real_image or '(none)'}")
 
     # Persist media assignments before build_audio.py rereads the manifest.
     manifest["scenes"] = scenes
