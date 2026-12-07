@@ -110,6 +110,7 @@ const AnimatedBarChart = (props: any) => {
             <div key={i} style={{ position: "relative", marginBottom: 60, width: 200, textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center" }}>
               <div style={{ width: 100, height: Math.min(height, 600), background: accentColor, borderRadius: 8, margin: "0 auto" }} />
               <div style={{ marginTop: 12, fontSize: 32, color: accentColor, fontWeight: "bold" }}>{d.label}</div>
+              <div style={{ marginTop: 6, fontSize: 24, color: "#E2E8F0", opacity: 0.8 }}>{d.source}</div>
             </div>
           );
         })}
@@ -142,9 +143,28 @@ const components: Record<string, React.FC<any>> = {
   LegalDocHighlight,
 };
 
+const resolveTheme = (s: any) => ({
+  primary: s.accentColor ?? "#F59E0B",
+  secondary: s.secondaryColor ?? "#EF4444",
+  background: "#0D1117",
+});
+
+const resolveMedia = (s: any): any => {
+  const resolved: any = { ...s };
+  const mediaFields = ["image", "media", "leftImg", "rightImg", "beforeImg", "afterImg"] as const;
+  for (const field of mediaFields) {
+    const val = resolved[field];
+    if (val && typeof val === "string") {
+      (resolved as any)[field] = staticFile(`/${val}`);
+    }
+  }
+  return resolved;
+};
+
 export const MainDoc = () => {
   const sceneCount = scenes.length;
-  const perScene = Math.floor(durationInFrames / sceneCount);
+  const totalFrames = 795;
+  const perScene = Math.floor(totalFrames / sceneCount);
   const frame = useCurrentFrame();
   const sceneIndex = Math.min(Math.floor(frame / perScene), sceneCount - 1);
   const s = scenes[sceneIndex];
@@ -153,7 +173,7 @@ export const MainDoc = () => {
   return (
     <>
       <Audio src={staticFile(`/${resolved.audioFile || 'part1.mp3'}`)} />
-      <TransitionSeries durationInFrames={durationInFrames}>
+      <TransitionSeries durationInFrames={totalFrames}>
         {scenes.map((scene: any, i: number) => {
           const Comp = components[scene.component];
           if (!Comp) return null;
@@ -174,6 +194,6 @@ export const MainDoc = () => {
 
 export const RemotionRoot = () => {
   return (
-    <Composition id="MainDoc" component={MainDoc} width={1920} height={1080} durationInFrames={durationInFrames} fps={fps} />
+    <Composition id="MainDoc" component={MainDoc} width={1920} height={1080} durationInFrames={795} fps={30} />
   );
 };
