@@ -69,6 +69,21 @@ def narration_text(text):
     return text
 
 
+TTS_PRONUNCIATION_OVERRIDES = {
+    "ghost": "goast",
+    "Forest City": "Forest City",
+    "Johor": "Johor",
+    "Iskandar": "Iskandar",
+    "Causeway": "Causeway",
+}
+
+def spoken_text(text):
+    """Apply pronunciation overrides to TTS input only; screen text unchanged."""
+    for spoken, replacement in TTS_PRONUNCIATION_OVERRIDES.items():
+        text = text.replace(spoken, replacement)
+    return text
+
+
 def tts_edge(text, out_mp3, out_vtt, voice=DEFAULT_VOICE, rate=DEFAULT_RATE):
     """Generate MP3 + word-level VTT via edge-tts.
 
@@ -87,7 +102,7 @@ def tts_edge(text, out_mp3, out_vtt, voice=DEFAULT_VOICE, rate=DEFAULT_RATE):
         audio_chunks.clear()
 
         async def _run():
-            communicate = edge_tts.Communicate(narration_text(text), voice, rate=rate)
+            communicate = edge_tts.Communicate(narration_text(spoken_text(text)), voice, rate=rate)
             async for event in communicate.stream():
                 if event["type"] == "audio":
                     audio_chunks.append(event["data"])
@@ -177,6 +192,9 @@ def tts_ai_studio(text, out_mp3, api_keys):
                 time.sleep(1)
                 continue
             raise
+        except Exception as e:
+            last_err = e
+            break
         except Exception as e:
             last_err = e
             break
@@ -284,7 +302,7 @@ def build():
                 out_vtt.write_text("WEBVTT\n\n", encoding="utf-8")
                 log(f"ai-studio: {sid} (silent placeholder, no sentence)")
             else:
-                tts_ai_studio(sentence, out_mp3, api_keys)
+                tts_ai_studio(spoken_text(sentence), out_mp3, api_keys)
                 dur = wav_duration(out_mp3)
                 even_split_vtt(sentence, dur, out_vtt)
                 log(f"ai-studio: {sid}")

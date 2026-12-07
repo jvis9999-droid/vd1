@@ -51,13 +51,13 @@ export const ActorNodeBoard = ({
         const opacity = interpolate(frame, [8 + index * 7, 24 + index * 7], [0, 1], clamp);
         const src = imageSrc(actor.image);
         return (
-          <div key={`${actor.name}-${index}`} style={{ position: "absolute", left: pos.x, top: pos.y, width: cardWidth, height: cardHeight, display: "flex", background: "rgba(19,24,34,.96)", border: "2px solid #334155", borderTop: `5px solid ${brand.cyan}`, boxShadow: "0 18px 50px rgba(0,0,0,.45)", opacity }}>
-            <div style={{ width: 128, height: 128, flexShrink: 0, display: "grid", placeItems: "center", overflow: "hidden", background: brand.cyan, color: brand.obsidian, fontSize: 46, fontWeight: 900 }}>
+          <div key={`${actor.name}-${index}`} style={{ position: "absolute", left: pos.x, top: pos.y, width: cardWidth, height: cardHeight, display: "flex", flexDirection: "column", alignItems: "center", gap: 16, padding: "20px 18px 14px", boxSizing: "border-box", background: "rgba(19,24,34,.96)", border: "2px solid #334155", borderTop: `5px solid ${brand.cyan}`, boxShadow: "0 18px 50px rgba(0,0,0,.45)", opacity }}>
+            <div style={{ width: 128, height: 128, flexShrink: 0, background: brand.cyan, color: brand.obsidian, display: "grid", placeItems: "center", overflow: "hidden", fontSize: 46, fontWeight: 900 }}>
               {src ? <Img src={src} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : actor.name.split(/\s+/).map((word) => word[0]).join("").slice(0, 3)}
             </div>
-            <div style={{ padding: "30px 24px", display: "flex", flexDirection: "column", justifyContent: "center" }}>
+            <div style={{ width: "100%", textAlign: "center" }}>
               <div style={{ fontSize: 31, lineHeight: 1.12, fontWeight: 900, textTransform: "uppercase" }}>{actor.name}</div>
-              <div style={{ marginTop: 16, color: brand.cyan, fontSize: 21, lineHeight: 1.3, fontWeight: 900, letterSpacing: 2, textTransform: "uppercase" }}>{actor.role}</div>
+              <div style={{ marginTop: 10, color: brand.cyan, fontSize: 20, lineHeight: 1.3, fontWeight: 900, letterSpacing: 2, textTransform: "uppercase" }}>{actor.role}</div>
             </div>
           </div>
         );

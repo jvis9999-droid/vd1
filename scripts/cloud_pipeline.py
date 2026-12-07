@@ -469,6 +469,17 @@ def prepare(api_keys=None):
     SYNCED.write_text(json.dumps(synced_manifest, indent=2))
     log(f"Wrote build/synced_manifest.json — {len(synced_scenes)} scenes, {cursor} frames total")
 
+    # Write ATTRIBUTION.txt — source credits for every real-media scene.
+    attr_lines = ["VIDRUSH / GOMOTION — MEDIA ATTRIBUTION", "=" * 52, ""]
+    for s in synced_scenes:
+        if s.get("media_type") in ("photo", "video") and s.get("media_source"):
+            attr_lines.append(f"{s.get('id', '?')}: {s['media_source']}")
+    attr_lines.append("")
+    attr_lines.append("Licenses: Wikimedia Commons / Pexels / Pixabay — CC0, Public Domain, CC-BY-3.0, CC-BY-4.0.")
+    attr_lines.append("Procedural fallback graphics are original GoMotion Studio vector art.")
+    (ROOT / "ATTRIBUTION.txt").write_text("\n".join(attr_lines), encoding="utf-8")
+    log("Wrote ATTRIBUTION.txt")
+
     # Also write remotion-template/src/manifest-data.ts for MainDoc.tsx import.
     scenes_ts = []
     for s in synced_scenes:

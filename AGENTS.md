@@ -21,14 +21,19 @@
 - `concurrency: { group: render-${{ github.ref }}, cancel-in-progress: true }` — any superseded run cancels immediately.
 - `actions/upload-artifact` uses `retention-days: 1` to avoid the 500 MB storage cap.
 - `actions/cache` restores `~/.npm`, Remotion/Playwright browser cache, and `pip` so builds start in ~20 seconds.
-- `./out/` is gitignored — downloaded `.mp4` videos are never pushed back to GitHub.
+- `./out/` and `reference/` are gitignored — downloaded artifacts are never pushed back to GitHub.
 
 ---
 
-## Visual Identity — "Sinking Assets" / "Broken Estate"
-See `STYLE_BLUEPRINT.md` for the complete aesthetic spec (dark slate `#0D1117`, amber `#F59E0B` / crimson `#EF4444` financial warning accents, condensed sans-serif headers, architectural blueprint grid overlays, sharp lower-thirds).
+## Visual Identity — GoMotion ("Sinking Assets" / "Broken Estate")
+See `STYLE_BLUEPRINT.md` for the complete aesthetic spec (Deep Obsidian `#0B0E14`, Electric Cyan `#00D2FF` / crimson `#FB7185` distress accents, geometric sans-serif headers, CAD grid overlays, sharp lower-thirds).
 
-Documentary mechanics (investigative pacing, primary-source evidence, maps, financial charts, archival Ken Burns zooms) are preserved from the `property disaster` engine in `remotion-template/src/` (`StatCounter`, `HighlightBox`, `ThesisBanner`, `PinboardCompare`, `OutlineMap`, `DossierChecklist`, `SimpleLineChart`, `RadialGauge`, `NodeFlow`, `AnnotatedBrollFrame`, `QrDocumentOverlay`, `QrFullScreenCard`).
+GoMotion engine (`remotion-template/src/`) — frozen during production except template upgrades:
+- 7 archetypes: `SilhouetteTerritoryMap` (MapLibre/d3-geo accurate maps), `PunchInStatCounter`, `TranslucentZoneOverlay`, `ThesisStatementCard`, `ActorNodeBoard`, `SplitChecklistPanel`, `TelemetryCurveAndGauge`.
+- Accurate map setup: `maplibre-gl` + Carto Dark Matter for `beacon`/`route`; `world-atlas` + `d3-geo` for `country` silhouettes.
+- Real-video rule: fetch `.webm`/`.mp4` from Wikimedia/Pexels/Pixabay, transcode to H.264 30fps via `ffmpeg` for Remotion `<OffthreadVideo>`.
+- Thumbnail: cloud-rendered `1280x720` `THUMBNAIL.png` (`BREAKING [LOCATION]` badge, 2-line headline).
+- Audio: `edge-tts` + `-24 dB` dark ambient + `-18 dB` transition SFX mix.
 
 ## Monetization-Safe Media & Video Quota (mandatory for every fetch)
 - License filter: only Pexels API, Pixabay API, or Wikimedia Commons where license is `CC0`, `Public Domain`, or `CC-BY`. Reject `NC`, `ND`, `All Rights Reserved`, watermarked domains.
@@ -86,6 +91,11 @@ After every `gh workflow run render.yml` (and whenever asked to "render 1080p"),
 6. Report the local paths of the downloaded artifacts.
 
 This keeps the entire trigger → watch → download → delete loop inside OpenCode, one blocking `gh run watch` at a time.
+
+## Repo Hygiene & Blueprint
+- `reference/` and `out/` are in `.gitignore`; never commit downloaded media or renders.
+- Save a complete `project/manifest_template.json` demonstrating all 7 archetypes (including `beacon` and `route` maps + `ActorNodeBoard`).
+- Future episodes ONLY edit `project/manifest.json`; `remotion-template/` is the frozen engine.
 
 ## Zero-App-Switching Commands (OpenCode)
 - `approve` (draft): compress `project/manifest.json` → `gh workflow run render.yml -f manifest_gz_b64="$(gzip -c project/manifest.json | base64 -w0)" -f quality=360p`, then block on `gh run watch <run_id> --exit-status`, then download `DRAFT_360p` + `qa_grid` to `./out/` and delete the remote artifact via `gh api`.

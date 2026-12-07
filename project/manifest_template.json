@@ -25,13 +25,21 @@
       "location": "FOREST CITY, JOHOR",
       "region": "JOHOR STRAIT",
       "mode": "beacon",
+      "lat": 1.336,
+      "lng": 103.591,
       "sentence": "Forest City, Johor. Promised as a futuristic megacity. Now nearly empty."
     },
     "Johor Strait": {
       "location": "JOHOR STRAIT",
       "mode": "route",
-      "fromLabel": "JOHOR",
+      "fromLabel": "FOREST CITY, JOHOR",
       "toLabel": "SINGAPORE",
+      "lat": 1.336,
+      "lng": 103.591,
+      "centerLat": 1.344,
+      "centerLng": 103.705,
+      "distance": "FOREST CITY, JOHOR ─── 2.1 KM ─── SINGAPORE",
+      "relationship": "INTERNATIONAL BORDER",
       "sentence": "Johor Strait. The island floats between two nations."
     }
   },
@@ -40,9 +48,9 @@
     "surface": "#131822",
     "primary": "#F8FAFC",
     "muted": "#94A3B8",
-    "accentWarning": "#F59E0B",
-    "accentDanger": "#EF4444",
-    "gridInk": "#1F2937"
+    "accentWarning": "#00D2FF",
+    "accentDanger": "#FB7185",
+    "gridInk": "rgba(0,210,255,0.075)"
   },
   "scenes": [
     {

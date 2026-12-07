@@ -81,6 +81,23 @@ def write_poster(video, destination):
         return None
 
 
+def transcode_video(source, destination):
+    """Transcode any video to H.264 30fps MP4 for Remotion <OffthreadVideo>."""
+    try:
+        subprocess.run([
+            "ffmpeg", "-y", "-i", str(source),
+            "-c:v", "libx264", "-preset", "fast", "-crf", "28",
+            "-r", "30", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "96k",
+            "-movflags", "+faststart",
+            str(destination),
+            "-hide_banner", "-loglevel", "error",
+        ], check=True, capture_output=True)
+        return destination if destination.exists() else None
+    except Exception:
+        return None
+
+
 def image_extension(content_type, url):
     mime = (content_type or "").lower()
     if "png" in mime:
@@ -293,6 +310,25 @@ def fetch_gomotion_media(scenes):
         scene["media_query"] = query
         log(f"Scene {index}: {asset['media_type']} / {query} / {asset['media_source']}")
         time.sleep(0.35)
+
+    # Transcode any downloaded WebM/Ogg to H.264 30fps MP4 for Remotion.
+    for index, scene in enumerate(scenes, 1):
+        media = scene.get("media", "")
+        if not media or scene.get("media_type") != "video":
+            continue
+        src = MEDIA_DIR / media.replace("media/", "")
+        if not src.exists():
+            continue
+        if src.suffix.lower() in (".webm", ".ogg", ".mov"):
+            mp4 = src.with_suffix(".mp4")
+            if transcode_video(src, mp4):
+                scene["media"] = f"media/{mp4.name}"
+                scene["media_source"] = scene.get("media_source", "") + " (H.264 30fps)"
+                try:
+                    src.unlink()
+                except OSError:
+                    pass
+                log(f"Transcoded {src.name} -> {mp4.name}")
 
 
 def location_map_scene(scene, config):

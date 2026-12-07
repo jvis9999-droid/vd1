@@ -1,72 +1,160 @@
-import { interpolate, useCurrentFrame } from "remotion";
-import { brand, cadGrid, clamp } from "../theme";
+import { useEffect, useRef, useCallback } from "react";
+import { interpolate, useCurrentFrame, useVideoConfig } from "remotion";
+import { brand, clamp } from "../theme";
+import worldCountries from "../map-data/countries-50m";
+import { feature } from "topojson-client";
+import * as d3Geo from "d3-geo";
+
+const FOREST_CITY = [103.591, 1.336];
+const SINGAPORE = [103.819, 1.352];
 
 type MapProps = {
-  mode?: "beacon" | "route";
+  mode?: "beacon" | "route" | "country";
   location?: string;
   region?: string;
   fromLabel?: string;
   toLabel?: string;
   distance?: string;
   relationship?: string;
+  lat?: number;
+  lng?: number;
+  centerLat?: number;
+  centerLng?: number;
+  iso3?: string;
 };
 
 export const SilhouetteTerritoryMap = ({
   mode = "beacon",
   location = "FOREST CITY, JOHOR",
-  region = "JOHOR",
-  fromLabel = "JOHOR",
+  region = "JOHOR STRAIT",
+  fromLabel = "FOREST CITY",
   toLabel = "SINGAPORE",
-  distance = "CAUSEWAY CONNECTION",
-  relationship = "CROSS-BORDER REGION",
+  distance = "CAUSEWAY LINKAGE",
+  relationship = "INTERNATIONAL BORDER",
+  lat,
+  lng,
+  centerLat,
+  centerLng,
+  iso3 = "MYS",
 }: MapProps) => {
+  const { width, height } = useVideoConfig();
   const frame = useCurrentFrame();
-  const camera = interpolate(frame, [0, 120], [0.94, 1.055], clamp);
-  const reveal = interpolate(frame, [0, 18], [0, 1], clamp);
-  const pulse = interpolate(frame % 60, [0, 30, 60], [0.75, 1.35, 0.75]);
-  const routeOffset = interpolate(frame, [0, 75], [640, 0], clamp);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const draw = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const w = (canvas.width = width || 1920);
+    const h = (canvas.height = height || 1080);
+    ctx.clearRect(0, 0, w, h);
+
+    const targetLat = lat ?? FOREST_CITY[1];
+    const targetLng = lng ?? FOREST_CITY[0];
+    const cx = centerLng ?? (mode === "route" ? (FOREST_CITY[0] + SINGAPORE[0]) / 2 : targetLng);
+    const cy = centerLat ?? (mode === "route" ? (FOREST_CITY[1] + SINGAPORE[1]) / 2 : targetLat);
+
+    // Accurate mercator projection from real lat/lng (d3-geo).
+    const scale = mode === "country" ? 130 : 7000;
+    const projection = d3Geo.geoMercator()
+      .scale(scale)
+      .translate([w / 2, h / 2 + (mode === "country" ? 60 : 0)])
+      .center([cx, cy])
+      .precision(0.1);
+
+    const countries = (feature(worldCountries as any, (worldCountries as any).objects.countries) as any).features;
+    const target = countries.find((f: any) => f.id === iso3) || countries.find((f: any) => f.properties?.name === location) || countries[0];
+
+    // Draw country silhouette (Malaysia/Singapore outlines).
+    ctx.fillStyle = "#131822";
+    ctx.strokeStyle = "#263449";
+    ctx.lineWidth = 3;
+    const path = d3Geo.geoPath(projection, ctx);
+    ctx.beginPath();
+    path(target);
+    ctx.fill();
+    ctx.stroke();
+
+    // Pulsing cyan beacon at target point.
+    const pulse = interpolate(frame % 60, [0, 30, 60], [0.85, 1.55, 0.85]);
+    if (target) {
+      const centroid = d3Geo.geoCentroid(target);
+      if (centroid) {
+        ctx.beginPath();
+        ctx.arc(centroid[0], centroid[1], 26 * pulse, 0, 2 * Math.PI);
+        ctx.fillStyle = "rgba(0,210,255,0.30)";
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(centroid[0], centroid[1], 10 * pulse, 0, 2 * Math.PI);
+        ctx.fillStyle = brand.cyan;
+        ctx.fill();
+      }
+    }
+
+    // Route arc (Forest City -> Singapore) as a glowing cyan dashed curve.
+    if (mode === "route") {
+      const p1 = projection(FOREST_CITY as [number, number]);
+      const p2 = projection(SINGAPORE as [number, number]);
+      if (p1 && p2) {
+        const mid = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2 - 220];
+        const reveal = interpolate(frame, [0, 60], [1, 0], clamp);
+        ctx.beginPath();
+        ctx.moveTo(p1[0], p1[1]);
+        ctx.quadraticCurveTo(mid[0], mid[1], p2[0], p2[1]);
+        ctx.strokeStyle = brand.cyan;
+        ctx.lineWidth = 7;
+        ctx.lineCap = "round";
+        ctx.setLineDash([40 * reveal, 28]);
+        ctx.lineDashOffset = -120 * reveal;
+        ctx.shadowColor = brand.cyan;
+        ctx.shadowBlur = 22;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.shadowBlur = 0;
+        ctx.beginPath();
+        ctx.arc(p1[0], p1[1], 11, 0, 2 * Math.PI);
+        ctx.fillStyle = brand.obsidian;
+        ctx.fill();
+        ctx.strokeStyle = brand.cyan;
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(p2[0], p2[1], 11, 0, 2 * Math.PI);
+        ctx.fillStyle = brand.cyan;
+        ctx.fill();
+      }
+    }
+  }, [frame, width, height, mode, lat, lng, centerLat, centerLng, iso3, location]);
+
+  useEffect(() => {
+    draw();
+  }, [draw]);
+
+  const title = mode === "route" ? `${fromLabel} → ${toLabel}` : location;
+  const subtitle = mode === "country" ? `COUNTRY SILHOUETTE / ${iso3}` : region;
 
   return (
-    <div style={{ position: "absolute", inset: 0, overflow: "hidden", background: brand.obsidian, color: brand.white, fontFamily: brand.font, filter: "contrast(1.14) brightness(1.10)" }}>
-      <div style={{ position: "absolute", inset: 0, ...cadGrid }} />
-      <div style={{ position: "absolute", top: 72, left: 84, zIndex: 3 }}>
-        <div style={{ color: brand.cyan, fontSize: 25, fontWeight: 900, letterSpacing: 5 }}>LOCATION / {mode === "route" ? "RELATIONSHIP" : "TARGET"}</div>
-        <div style={{ marginTop: 14, fontSize: 50, fontWeight: 900, letterSpacing: -1 }}>{mode === "route" ? `${fromLabel} → ${toLabel}` : location}</div>
+    <div
+      ref={containerRef}
+      style={{
+        position: "absolute",
+        inset: 0,
+        overflow: "hidden",
+        background: brand.obsidian,
+        color: brand.white,
+        fontFamily: brand.font,
+      }}
+    >
+      <canvas ref={canvasRef} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", zIndex: 2 }} />
+      <div style={{ position: "absolute", top: 52, left: 76, zIndex: 20, paddingLeft: 20, borderLeft: `6px solid ${brand.cyan}`, fontFamily: brand.font, textTransform: "uppercase", textShadow: "0 3px 14px rgba(0,0,0,.95)" }}>
+        <div style={{ color: brand.cyan, fontSize: 25, fontWeight: 900, letterSpacing: 4 }}>CARTOGRAPHY / {mode.toUpperCase()}</div>
+        <div style={{ marginTop: 8, fontSize: 48, fontWeight: 900 }}>{title}</div>
+        {subtitle ? <div style={{ marginTop: 6, color: brand.cyan, fontSize: 27, fontWeight: 900, letterSpacing: 3 }}>{subtitle}</div> : null}
+        {distance ? <div style={{ marginTop: 8, color: brand.white, fontSize: 29, fontWeight: 900 }}>{distance}</div> : null}
+        {relationship ? <div style={{ marginTop: 4, color: "rgba(248,250,252,.82)", fontSize: 21, fontWeight: 800 }}>{relationship}</div> : null}
       </div>
-      <svg viewBox="0 0 1920 1080" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}>
-        <g style={{ transform: `scale(${camera})`, transformOrigin: mode === "route" ? "50% 55%" : "57% 57%" }}>
-          <path d="M-80 110 L250 95 L410 180 L620 140 L790 260 L1010 220 L1170 325 L1110 490 L950 530 L860 710 L690 760 L590 650 L390 690 L250 540 L70 500 L-80 590Z" fill="#182231" stroke="#334155" strokeWidth="5" />
-          <path d="M1140 120 L1400 85 L1580 175 L1790 130 L1990 230 L1990 760 L1770 810 L1630 710 L1450 760 L1320 630 L1180 600 L1240 430 L1130 320Z" fill="#151E2B" stroke="#334155" strokeWidth="5" />
-          <path d="M540 790 L710 740 L860 790 L1040 745 L1200 820 L1350 790 L1510 880 L1430 1040 L1170 1080 L820 1050 L610 980Z" fill="#111925" stroke="#2B3A4E" strokeWidth="4" />
-          <path d="M0 690 C420 590 740 770 1050 650 S1580 520 1920 650" fill="none" stroke="#0B0E14" strokeWidth="92" opacity={0.9} />
-          {mode === "beacon" ? (
-            <g opacity={reveal}>
-              <path d="M760 340 L1010 300 L1120 400 L1030 570 L850 620 L720 510Z" fill={brand.cyan} opacity={0.13} stroke={brand.cyan} strokeWidth={4} />
-              <circle cx="930" cy="495" r="142" fill="none" stroke={brand.cyan} strokeWidth="5" opacity={0.18 * pulse} style={{ transform: `scale(${pulse})`, transformOrigin: "930px 495px" }} />
-              <circle cx="930" cy="495" r="82" fill="none" stroke={brand.cyan} strokeWidth="7" opacity={0.5} />
-              <circle cx="930" cy="495" r="22" fill={brand.cyan} />
-              <circle cx="930" cy="495" r="7" fill={brand.white} />
-              <path d="M960 475 L1190 330 L1570 330" fill="none" stroke={brand.cyan} strokeWidth="4" />
-              <rect x="1190" y="270" width="570" height="120" fill={brand.glass} stroke={brand.cyan} strokeWidth="3" />
-              <text x="1230" y="320" fill={brand.cyan} fontFamily={brand.font} fontSize="24" fontWeight="800" letterSpacing="4">TARGET REGION / {region}</text>
-              <text x="1230" y="362" fill={brand.white} fontFamily={brand.font} fontSize="34" fontWeight="900">{location}</text>
-            </g>
-          ) : (
-            <g opacity={reveal}>
-              <path d="M590 560 Q950 130 1370 510" fill="none" stroke={brand.cyan} strokeWidth="10" strokeDasharray="24 20" strokeDashoffset={routeOffset} />
-              <circle cx="590" cy="560" r="24" fill={brand.obsidian} stroke={brand.cyan} strokeWidth="9" />
-              <circle cx="1370" cy="510" r="24" fill={brand.cyan} />
-              <text x="500" y="630" fill={brand.white} fontFamily={brand.font} fontSize="32" fontWeight="900">{fromLabel}</text>
-              <text x="1280" y="580" fill={brand.white} fontFamily={brand.font} fontSize="32" fontWeight="900">{toLabel}</text>
-              <rect x="700" y="720" width="650" height="138" fill={brand.glass} stroke="#2C4155" strokeWidth="3" />
-              <rect x="700" y="720" width="10" height="138" fill={brand.cyan} />
-              <text x="750" y="775" fill={brand.cyan} fontFamily={brand.font} fontSize="26" fontWeight="900" letterSpacing="3">{distance}</text>
-              <text x="750" y="825" fill={brand.white} fontFamily={brand.font} fontSize="34" fontWeight="800">{relationship}</text>
-            </g>
-          )}
-        </g>
-      </svg>
-      <div style={{ position: "absolute", left: 84, bottom: 66, color: brand.muted, fontSize: 22, letterSpacing: 3 }}>GEOSPATIAL ANCHOR / SCHEMATIC — NOT TO SCALE</div>
     </div>
   );
 };

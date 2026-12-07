@@ -196,6 +196,7 @@ jobs:
             cp remotion-template/build/$OUT output/DRAFT_360p.mp4
           fi
           cp remotion-template/build/THUMBNAIL.png output/THUMBNAIL.png
+          cp ATTRIBUTION.txt output/ATTRIBUTION.txt 2>/dev/null || true
 
       - name: Produce qa_grid.jpg
         run: python scripts/visual_qa.py
@@ -222,4 +223,11 @@ jobs:
         with:
           name: THUMBNAIL
           path: output/THUMBNAIL.png
+          retention-days: 1
+
+      - name: Upload ATTRIBUTION.txt
+        uses: actions/upload-artifact@v4
+        with:
+          name: ATTRIBUTION
+          path: output/ATTRIBUTION.txt
           retention-days: 1
