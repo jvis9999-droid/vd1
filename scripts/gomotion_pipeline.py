@@ -72,8 +72,17 @@ def request_bytes(url, headers=None, timeout=90, retries=3):
     last_error = None
     for attempt in range(retries):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=merged), timeout=timeout) as response:
-                return response.read(), response.headers.get("Content-Type", "")
+            # Use curl with --max-time for robust downloads that don't hang
+            # indefinitely on slow/stale CDN connections (e.g. Pixabay CDN).
+            cmd = ["curl", "-fsSL", "--max-time", str(timeout), "-o", "/tmp/rb_download"]
+            for hkey, hval in merged.items():
+                cmd.extend(["-H", f"{hkey}: {hval}"])
+            cmd.append(url)
+            result = subprocess.run(cmd, capture_output=True, timeout=timeout + 5)
+            if result.returncode != 0:
+                raise RuntimeError(f"curl failed (exit {result.returncode}): {result.stderr.decode()[:200]}")
+            with open("/tmp/rb_download", "rb") as f:
+                return f.read(), "application/octet-stream"
         except Exception as exc:
             last_error = exc
             if attempt < retries - 1:
