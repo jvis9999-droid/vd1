@@ -104,6 +104,38 @@ export const SilhouetteTerritoryMap = ({
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
 
+    const drawFallbackLandmass = () => {
+      // Dark-slate vector landmass/coastline fallback so the map never reads
+      // as a blank dark background when MapLibre tiles fail to load.
+      ctx.beginPath();
+      // Johor peninsula simplified silhouette
+      ctx.moveTo(400, 700);
+      ctx.lineTo(700, 550);
+      ctx.lineTo(950, 480);
+      ctx.lineTo(1100, 520);
+      ctx.lineTo(1300, 600);
+      ctx.lineTo(1500, 750);
+      ctx.lineTo(1650, 900);
+      ctx.lineTo(300, 950);
+      ctx.closePath();
+      ctx.fillStyle = "#334155";
+      ctx.fill();
+      ctx.strokeStyle = brand.cyan;
+      ctx.lineWidth = 5;
+      ctx.shadowColor = "rgba(0,210,255,.45)";
+      ctx.shadowBlur = 16;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      // Coastline detail strokes
+      ctx.beginPath();
+      ctx.moveTo(500, 620);
+      ctx.lineTo(650, 560);
+      ctx.lineTo(800, 510);
+      ctx.strokeStyle = "#475569";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    };
+
     if (mode === "country") {
       const targetCountry = COUNTRIES.find(
         (country) => String(country.id) === (ISO3_TO_NUMERIC[iso3] || iso3),
@@ -142,7 +174,45 @@ export const SilhouetteTerritoryMap = ({
     }
 
     const map = mapRef.current;
-    if (!map) return;
+    if (!map) {
+      drawFallbackLandmass();
+      const p1: [number, number] = [MAP_WIDTH * 0.32, MAP_HEIGHT * 0.55];
+      const pulse = interpolate(frame % 60, [0, 30, 60], [0.85, 1.55, 0.85], clamp);
+      ctx.beginPath();
+      ctx.arc(p1[0], p1[1], 32 * pulse, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(0,210,255,.25)";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(p1[0], p1[1], 11, 0, Math.PI * 2);
+      ctx.fillStyle = brand.cyan;
+      ctx.fill();
+      if (mode === "route") {
+        const p2: [number, number] = [MAP_WIDTH * 0.72, MAP_HEIGHT * 0.42];
+        const reveal = interpolate(frame, [0, 45], [0, 1], clamp);
+        const mid: [number, number] = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2 - 150];
+        const end: [number, number] = [
+          (1 - reveal) * (1 - reveal) * p1[0] + 2 * (1 - reveal) * reveal * mid[0] + reveal * reveal * p2[0],
+          (1 - reveal) * (1 - reveal) * p1[1] + 2 * (1 - reveal) * reveal * mid[1] + reveal * reveal * p2[1],
+        ];
+        ctx.beginPath();
+        ctx.moveTo(p1[0], p1[1]);
+        ctx.quadraticCurveTo(mid[0], mid[1], end[0], end[1]);
+        ctx.strokeStyle = brand.cyan;
+        ctx.lineWidth = 8;
+        ctx.setLineDash([34, 24]);
+        ctx.lineDashOffset = -frame * 2;
+        ctx.shadowColor = brand.cyan;
+        ctx.shadowBlur = 22;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.shadowBlur = 0;
+        ctx.beginPath();
+        ctx.arc(p2[0], p2[1], 12, 0, Math.PI * 2);
+        ctx.fillStyle = brand.cyan;
+        ctx.fill();
+      }
+      return;
+    }
     const project = (point: [number, number]) => {
       const projected = map.project(point);
       return [
