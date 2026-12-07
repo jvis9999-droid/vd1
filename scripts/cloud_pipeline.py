@@ -485,6 +485,10 @@ def prepare(api_keys=None):
     #    is configured or when project/manifest.json already has structured
     #    scenes; falls back to local project/manifest.json scenes.
     scenes = manifest.get("scenes", [])
+    # Guard against empty scenes array (crash-proof).
+    if not scenes:
+        log("WARNING: project/manifest.json has no scenes; aborting prepare.")
+        return
     if api_keys and not scenes_already_structured(scenes):
         log("Running Cloud Scene Director pass (gemini-2.5-flash)")
         try:
@@ -588,7 +592,7 @@ def prepare(api_keys=None):
             "chartPeakFrame": s.get("chartPeakFrame", 0),
             "template": s.get("template", "stickman_scene"),
         }
-        for opt in ("persona", "stickmanPose", "expression", "prop", "chart", "sfx", "voice", "bgImage", "bg_image_query", "visual_prompt", "characters", "shot", "pattern_interrupt"):
+        for opt in ("persona", "stickmanPose", "expression", "prop", "chart", "sfx", "voice", "bgImage", "bg_image_query", "visual_prompt", "characters", "shot", "pattern_interrupt", "media", "search_query", "visual_subject", "accentColor", "secondaryColor"):
             if s.get(opt):
                 entry[opt] = s[opt]
         scenes_ts.append(entry)
@@ -624,49 +628,55 @@ export const fps = {fps};
 
 
 def fetch_scene_media(scenes):
-    """Fetch dynamic media (Wikimedia Commons / Pixabay) for every scene
-    into remotion-template/public/media/. Falls back to procedural SVG
-    illustrations when offline. Updates scenes in-place with media fields."""
+    """Fetch a real hi-res photo via Wikimedia Commons API for every scene
+    into remotion-template/public/media/scene_X.jpg. Updates scenes in-place
+    with a `media` field (staticFile-relative path) that MainDoc.tsx renders
+    full-bleed with Ken Burns zoom. Never crashes: falls back gracefully when
+    the network is unavailable, but always prefers a real photo."""
+    if not scenes:
+        log("No scenes to fetch media for; skipping media fetch.")
+        return
     MEDIA_DIR.mkdir(parents=True, exist_ok=True)
     for idx, s in enumerate(scenes):
-        scene_id = s.get("id", f"scene-{idx+1}")
-        query = s.get("bg_image_query") or s.get("visual_subject") or s.get("title", "")
-        # Use 2-3 concrete nouns: take first 2-3 words of the query
+        scene_number = idx + 1
+        # Prefer the director-assigned search_query, then title, then visual_subject.
+        query = s.get("search_query") or s.get("title") or s.get("visual_subject") or ""
+        # 2-Word Concrete Noun Rule: 2-3 concrete visual nouns only, never a sentence.
         words = query.split()[:3]
         query_2word = " ".join(words)
         media_path = None
-        # Try Wikimedia Commons first
+        fname = f"scene_{scene_number}.jpg"
+        fpath = MEDIA_DIR / fname
+        # Try Wikimedia Commons first (hi-res landscape, width >= 1280).
         try:
             media_bytes = fetch_best_image(query_2word, None)
             if media_bytes:
-                ext = ".jpg"
-                fname = f"{scene_id}{ext}"
-                fpath = MEDIA_DIR / fname
                 fpath.write_bytes(media_bytes)
                 media_path = f"media/{fname}"
-                log(f"Fetched Wikimedia image for scene {scene_id}: {query_2word}")
+                log(f"Fetched Wikimedia photo for scene {scene_number}: '{query_2word}' -> media/{fname}")
         except Exception as e:
-            log(f"Wikimedia fetch failed for scene {scene_id} ('{query_2word}'): {e}")
-        # Fallback: procedural SVG
+            log(f"Wikimedia fetch failed for scene {scene_number} ('{query_2word}'): {e}")
+        # Fallback: procedural SVG only when Wikimedia is unavailable (crash-proof).
         if not media_path:
             try:
                 svg_path = svg_cartoon_fallback(query_2word, idx)
                 if svg_path:
-                    # Copy SVG into media dir
                     src = Path(svg_path)
                     if src.exists():
-                        fname = f"{scene_id}.svg"
-                        fpath = MEDIA_DIR / fname
-                        fpath.write_text(src.read_text())
-                        media_path = f"media/{fname}"
-                        log(f"Generated SVG fallback for scene {scene_id}: {query_2word}")
+                        svg_fname = f"scene_{scene_number}.svg"
+                        svg_fpath = MEDIA_DIR / svg_fname
+                        svg_fpath.write_text(src.read_text())
+                        media_path = f"media/{svg_fname}"
+                        log(f"SVG fallback for scene {scene_number}: '{query_2word}'")
             except Exception as e:
-                log(f"SVG fallback failed for scene {scene_id}: {e}")
-        # Store media path in scene for MainDoc.tsx to use
+                log(f"SVG fallback failed for scene {scene_number}: {e}")
+        # Store media path in scene for MainDoc.tsx to use via staticFile().
         if media_path:
             s["media"] = media_path
             s["media_type"] = s.get("media_type", "photo")
             s["visual_subject"] = s.get("visual_subject", query_2word)
+        else:
+            log(f"WARNING: no media available for scene {scene_number} ('{query_2word}')")
 
 
 def concat():

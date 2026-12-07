@@ -71,16 +71,16 @@ jobs:
             echo "LABEL=1080p final" >> $GITHUB_ENV
           else
             echo "FPS=15" >> $GITHUB_ENV
-            echo "WIDTH=1920" >> $GITHUB_ENV
-            echo "HEIGHT=1080" >> $GITHUB_ENV
-            echo "SCALE=0.3333" >> $GITHUB_ENV
+            echo "WIDTH=640" >> $GITHUB_ENV
+            echo "HEIGHT=360" >> $GITHUB_ENV
+            echo "SCALE=1" >> $GITHUB_ENV
             echo "CRF=30" >> $GITHUB_ENV
             echo "PRESET=ultrafast" >> $GITHUB_ENV
             echo "OUT=DRAFT_360p.mp4" >> $GITHUB_ENV
             echo "LABEL=360p draft" >> $GITHUB_ENV
           fi
 
-      - name: Prepare synced manifest (edge-tts audio)
+      - name: Prepare synced manifest (edge-tts audio + Wikimedia media)
         run: python scripts/cloud_pipeline.py prepare
         env:
           GEMINI_API_KEY_1: ${{ secrets.GEMINI_API_KEY_1 }}
@@ -114,13 +114,10 @@ jobs:
         run: |
           mkdir -p build
           cp public/_meta/synced_manifest.json build/synced_manifest.json
-          # current_manifest.json is imported by MainDoc.tsx at render time,
-          # so sync it BEFORE rendering so the rendered video uses the scene list.
           cp public/_meta/synced_manifest.json remotion-template/src/current_manifest.json
 
       - name: Copy static assets into public/
         run: |
-          # staticFile() resolves from remotion-template/public/ at render time
           mkdir -p remotion-template/public/assets
           cp -r public/assets/* remotion-template/public/assets/ 2>/dev/null || true
 
@@ -139,7 +136,7 @@ jobs:
           cp src/index.ts "src/render_entry_${TS}.ts"
           ./node_modules/.bin/remotion render "src/render_entry_${TS}.ts" MainDoc build/$OUT \
             --props ../build/synced_manifest.json \
-            --width $WIDTH --height $HEIGHT --fps $FPS --crf=$CRF --x264-preset=$PRESET \
+            --width $WIDTH --height $HEIGHT --fps $FPS --scale=$SCALE --crf=$CRF --x264-preset=$PRESET \
             --concurrency=2 --timeout=120000 --gl=angle
         env:
           RENDER_MODE: ${{ inputs.quality }}
@@ -151,7 +148,6 @@ jobs:
 
       - name: Mux narration audio into rendered video (ffmpeg)
         run: |
-          # Create output dir and mux narration into rendered video
           mkdir -p output
           if [ -f remotion-template/public/assets/full_narration.mp3 ]; then
             ffmpeg -y -i remotion-template/build/$OUT -i remotion-template/public/assets/full_narration.mp3 \
