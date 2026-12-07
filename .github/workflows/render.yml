@@ -46,9 +46,9 @@ jobs:
           if command -v ffmpeg >/dev/null 2>&1; then
             echo "ffmpeg already present: $(ffmpeg -version | head -1)"
           else
-            echo "ffmpeg not found; installing ffmpeg-static npm package"
-            sudo npm install -g ffmpeg-static
-            FFMPEG_BIN=$(node -e "console.log(require('ffmpeg-static'))")
+            echo "ffmpeg not found; installing ffmpeg npm package"
+            sudo npm install -g ffmpeg@5.1
+            FFMPEG_BIN=$(node -p "require('ffmpeg').path")
             echo "ffmpeg path: $FFMPEG_BIN"
             sudo cp "$FFMPEG_BIN" /usr/local/bin/ffmpeg
             sudo chmod +x /usr/local/bin/ffmpeg
