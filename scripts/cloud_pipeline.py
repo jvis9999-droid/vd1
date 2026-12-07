@@ -667,6 +667,9 @@ def fetch_scene_media(scenes):
             s["media"] = media_path
             s["media_type"] = s.get("media_type", "photo")
             s["visual_subject"] = s.get("visual_subject", query_2word)
+
+
+def concat():
     log("Starting concat mode")
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
     inputs = [BUILD_DIR / f"chunk_{i}.mp4" for i in range(4)]
