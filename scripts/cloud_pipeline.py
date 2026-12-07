@@ -211,14 +211,29 @@ def wav_duration(wav_path):
     return float(out)
 
 
-def http_get_json(url, params=None, timeout=60):
+def http_get_json(url, params=None, timeout=60, retries=3):
+    """GET JSON with retry-with-backoff on HTTP 429 (Wikimedia rate limiting)."""
     query = urllib.parse.urlencode(params or {})
     full = f"{url}?{query}" if params else url
-    req = urllib.request.Request(
-        full, headers={"User-Agent": "stickman-animate-cloud/1.0 (contact@example.com)"}
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    headers = {
+        "User-Agent": "SinkingAssetsRenderEngine/1.0 (https://github.com/jvis9999-droid/vd1; contact: vidrush@local)"
+    }
+    last_err = None
+    for attempt in range(retries):
+        req = urllib.request.Request(full, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except Exception as e:
+            last_err = e
+            msg = str(e)
+            if "429" in msg and attempt < retries - 1:
+                wait = 2 * (attempt + 1)
+                log(f"HTTP 429 on {url}, retrying in {wait}s (attempt {attempt+1}/{retries})")
+                time.sleep(wait)
+                continue
+            raise
+    raise RuntimeError(f"HTTP request failed after {retries} retries: {last_err}")
 
 
 def wikimedia_search(query, limit=10):
@@ -294,16 +309,26 @@ def fetch_best_image(query, api_key):
     # Pick the widest candidate
     candidates.sort(key=lambda i: i["width"], reverse=True)
     top = candidates[0]
-    try:
-        req = urllib.request.Request(
-            top["url"],
-            headers={"User-Agent": "stickman-animate-cloud/1.0 (contact@example.com)"},
-        )
-        with urllib.request.urlopen(req, timeout=90) as resp:
-            return resp.read()
-    except Exception as e:
-        log(f"Image download failed for '{query}': {e}")
-        return None
+    headers = {
+        "User-Agent": "SinkingAssetsRenderEngine/1.0 (https://github.com/jvis9999-droid/vd1; contact: vidrush@local)"
+    }
+    last_err = None
+    for attempt in range(3):
+        req = urllib.request.Request(top["url"], headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                return resp.read()
+        except Exception as e:
+            last_err = e
+            msg = str(e)
+            if "429" in msg and attempt < 2:
+                wait = 2 * (attempt + 1)
+                log(f"Image download 429 for '{query}', retrying in {wait}s")
+                time.sleep(wait)
+                continue
+            break
+    log(f"Image download failed for '{query}': {last_err}")
+    return None
 
 
 def image_to_data_uri(image_bytes):
@@ -677,6 +702,9 @@ def fetch_scene_media(scenes):
             s["visual_subject"] = s.get("visual_subject", query_2word)
         else:
             log(f"WARNING: no media available for scene {scene_number} ('{query_2word}')")
+        # Be polite to Wikimedia Commons: small delay between scene fetches.
+        if idx < len(scenes) - 1:
+            time.sleep(1)
 
 
 def concat():
