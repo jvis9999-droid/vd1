@@ -1,68 +1,84 @@
-import { Composition, staticFile, interpolate, useCurrentFrame, Easing, Spring } from "remotion";
+import {
+  Composition,
+  Audio,
+  staticFile,
+  interpolate,
+  useCurrentFrame,
+  Easing,
+  Spring,
+} from "remotion";
 import { TransitionSeries } from "@remotion/transitions";
 import { fade } from "@remotion/transitions/fade";
 import { slide } from "@remotion/transitions/slide";
+import { scenes, theme as manifestTheme, durationInFrames, fps } from "./manifest-data";
 
 const TS_Transition = (TransitionSeries.Transition as unknown) as React.FC<{
   presentation: unknown;
   children: React.ReactNode;
 }>;
 
-const scenes: any[] = [
-  {
-    id: "scene-1",
-    component: "KineticQuoteCard",
-    title: "THE HOOK",
-    subtitle: "$100 Billion Artificial Island",
-    sentence: "One hundred billion dollars. An artificial island off the Johor Strait. A ghost metropolis.",
-    quote: "$100 Billion. An artificial island. A ghost metropolis.",
-    keyWord: "ghost",
-    attribution: "Forest City, Johor",
-    accentColor: "#F59E0B",
-    secondaryColor: "#EF4444",
-  },
-  {
-    id: "scene-2",
-    component: "InteractiveMapPin",
-    title: "JOHOR STRAIT MAP REVEAL",
-    subtitle: "Forest City, Johor — artificial island",
-    sentence: "Forest City, Johor. Promised as a futuristic megacity. Now, nearly empty.",
-    lat: 1.4636,
-    lng: 103.9516,
-    location: "FOREST CITY, JOHOR",
-    distance: "Johor Strait — 240-Acre Slide Zone",
-    accentColor: "#F59E0B",
-    secondaryColor: "#EF4444",
-  },
-  {
-    id: "scene-3",
-    component: "AnimatedBarChart",
-    title: "OCCUPANCY COLLAPSE",
-    subtitle: "Units sold vs. promised",
-    sentence: "Ninety percent of units unsold. Occupancy collapsed. Values sinking.",
-    data: [
-      { label: "Promised", value: 100, source: "Master plan" },
-      { label: "Sold", value: 12, source: "Sales registry" },
-      { label: "Occupied", value: 5, source: "Utility records" },
-    ],
-    accentColor: "#F59E0B",
-    secondaryColor: "#EF4444",
-  },
-  {
-    id: "scene-4",
-    component: "LegalDocHighlight",
-    title: "DOCUMENT CALLOUT",
-    subtitle: "The paper trail behind the promise",
-    sentence: "The land titles. The master plan. The documents behind the $100 billion promise.",
-    sentence_highlight: "The land titles. The master plan. The documents behind the $100 billion promise.",
-    highlightIdx: [0, 4, 8],
-    accentColor: "#F59E0B",
-    secondaryColor: "#EF4444",
-  },
-];
+type ThemeCtx = {
+  primary: string;
+  secondary: string;
+  background: string;
+};
 
+const TRANSITION_FRAMES = 12;
+
+const resolveTheme = (s: any): ThemeCtx => {
+  return {
+    primary: s.accentColor ?? "#F59E0B",
+    secondary: s.secondaryColor ?? "#EF4444",
+    background: "#0D1117",
+  };
+};
+
+const resolveMedia = (s: any): any => {
+  const resolved: any = { ...s };
+  const mediaFields = ["image", "media", "leftImg", "rightImg", "beforeImg", "afterImg"] as const;
+  for (const field of mediaFields) {
+    const val = resolved[field];
+    if (val && typeof val === "string") {
+      (resolved as any)[field] = staticFile(`/${val}`);
+    }
+  }
+  return resolved;
+};
+
+/* ---------- 1. Ken Burns Background (behind every scene) ---------- */
+const KenBurnsBG = (props: any) => {
+  const { media } = props;
+  const frame = useCurrentFrame();
+  if (!media) return null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        top: 0,
+        left: 0,
+        width: "100%",
+        height: "100%",
+        overflow: "hidden",
+      }}
+    >
+      <img
+        src={staticFile(media)}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "cover",
+          transform: `scale(${interpolate(frame, [0, 90], [1, 1.12])})`,
+          opacity: 0.55,
+          filter: "grayscale(0.3)",
+        }}
+      />
+    </div>
+  );
+};
+
+/* ---------- 1. KineticQuoteCard ---------- */
 const KineticQuoteCard = (props: any) => {
-  const { quote = "", keyWord = "", attribution = "", accentColor = "#F59E0B", secondaryColor = "#EF4444" } = props;
+  const { quote = "", keyWord = "", attribution = "", accentColor = "#F59E0B", secondaryColor = "#EF4444", media } = props;
   const index = quote.indexOf(keyWord);
   const highlighted = index >= 0 && keyWord.length > 0;
   const parts = highlighted
@@ -87,12 +103,28 @@ const KineticQuoteCard = (props: any) => {
         fontFamily: "serif",
       }}
     >
+      {media && (
+        <img
+          src={staticFile(media)}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            opacity: 0.3,
+            position: "absolute",
+            top: 0,
+            left: 0,
+          }}
+        />
+      )}
       <div
         style={{
           fontSize: 72,
           lineHeight: 1.4,
           textAlign: "center",
           maxWidth: 1400,
+          position: "relative",
+          zIndex: 1,
         }}
       >
         {parts.map((part: string, i: number) => (
@@ -108,15 +140,16 @@ const KineticQuoteCard = (props: any) => {
           </span>
         ))}
       </div>
-      <div style={{ marginTop: 40, fontSize: 36, opacity: 0.85, fontStyle: "italic" }}>
+      <div style={{ marginTop: 40, fontSize: 36, opacity: 0.85, fontStyle: "italic", position: "relative", zIndex: 1 }}>
         {attribution}
       </div>
     </div>
   );
 };
 
+/* ---------- 2. InteractiveMapPin ---------- */
 const InteractiveMapPin = (props: any) => {
-  const { lat = 33.7447, lng = -118.3739, location = "Site", distance = "", accentColor = "#F59E0B" } = props;
+  const { lat = 33.7447, lng = -118.3739, location = "Site", distance = "", accentColor = "#F59E0B", secondaryColor = "#EF4444" } = props;
   const frame = useCurrentFrame();
   const pulse = interpolate(frame, [0, 45, 90], [1, 1.8, 1]);
   const ringOpacity = interpolate(frame, [0, 45, 90], [1, 0, 1]);
@@ -219,6 +252,7 @@ const InteractiveMapPin = (props: any) => {
   );
 };
 
+/* ---------- 3. AnimatedBarChart ---------- */
 const AnimatedBarChart = (props: any) => {
   const { data = [{ label: "Item", value: 1, source: "Source" }], accentColor = "#F59E0B" } = props;
   const frame = useCurrentFrame();
@@ -271,8 +305,9 @@ const AnimatedBarChart = (props: any) => {
   );
 };
 
+/* ---------- 4. LegalDocHighlight ---------- */
 const LegalDocHighlight = (props: any) => {
-  const { sentence = "", highlightIdx = [2, 3], accentColor = "#F59E0B" } = props;
+  const { sentence = "", highlightIdx = [2, 3], accentColor = "#F59E0B", secondaryColor = "#EF4444" } = props;
   const words = sentence.split(" ");
   return (
     <div
@@ -334,31 +369,45 @@ const components: Record<string, React.FC<any>> = {
 };
 
 export const MainDoc = () => {
-  const frame = useCurrentFrame();
   const sceneCount = scenes.length;
-  const totalFrames = 795;
-  const perScene = Math.floor(totalFrames / sceneCount);
+  const perScene = Math.floor(durationInFrames / sceneCount);
+  const frame = useCurrentFrame();
   const sceneIndex = Math.min(Math.floor(frame / perScene), sceneCount - 1);
   const s = scenes[sceneIndex];
-  const Comp = components[s.component];
-  if (!Comp) return null;
+  const themeCtx = resolveTheme(s);
+  const resolved = resolveMedia(s);
   return (
-    <div
-      style={{
-        backgroundColor: "#0D1117",
-        width: "100%",
-        height: "100%",
-        minHeight: "1080px",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 48,
-        boxSizing: "border-box",
-      }}
-    >
-      <Comp {...s} accentColor={s.accentColor} secondaryColor={s.secondaryColor} />
-    </div>
+    <>
+      <Audio src={staticFile(`/${resolved.audioFile || 'part1.mp3'}`)} />
+      <TransitionSeries durationInFrames={durationInFrames}>
+        {scenes.map((scene: any, i: number) => {
+          const Comp = components[scene.component];
+          if (!Comp) return null;
+          return (
+            <TransitionSeries.Sequence key={i} durationInFrames={perScene}>
+              <TS_Transition
+                presentation={i === 0 ? fade() : slide({ direction: "from-right" as const })}
+              >
+                <div
+                  style={{
+                    backgroundColor: themeCtx.background,
+                    width: "100%",
+                    height: "100%",
+                    minHeight: "1080px",
+                    padding: 48,
+                    boxSizing: "border-box",
+                    position: "relative",
+                  }}
+                >
+                  <KenBurnsBg media={scene.media} />
+                  <Comp {...scene} theme={themeCtx} />
+                </div>
+              </TS_Transition>
+            </TransitionSeries.Sequence>
+          );
+        })}
+      </TransitionSeries>
+    </>
   );
 };
 
@@ -369,8 +418,8 @@ export const RemotionRoot = () => {
       component={MainDoc}
       width={1920}
       height={1080}
-      durationInFrames={795}
-      fps={30}
+      durationInFrames={durationInFrames}
+      fps={fps}
     />
   );
 };
