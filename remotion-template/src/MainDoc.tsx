@@ -1,13 +1,4 @@
-import {
-  Composition,
-  Audio,
-  staticFile,
-  interpolate,
-  useCurrentFrame,
-  useCurrentValue,
-  Easing,
-  Spring,
-} from "remotion";
+import { Composition, Audio, staticFile, interpolate, useCurrentFrame, Easing, Spring } from "remotion";
 import { TransitionSeries } from "@remotion/transitions";
 import { fade } from "@remotion/transitions/fade";
 import { slide } from "@remotion/transitions/slide";
@@ -71,7 +62,7 @@ const scenes: any[] = [
 ];
 
 const KineticQuoteCard = (props: any) => {
-  const { quote = "", keyWord = "", attribution = "", accentColor = "#F59E0B" } = props;
+  const { quote = "", keyWord = "", attribution = "", accentColor = "#F59E0B", secondaryColor = "#EF4444" } = props;
   const index = quote.indexOf(keyWord);
   const highlighted = index >= 0 && keyWord.length > 0;
   const parts = highlighted
@@ -90,17 +81,19 @@ const KineticQuoteCard = (props: any) => {
 };
 
 const InteractiveMapPin = (props: any) => {
-  const { lat = 33.7447, lng = -118.3739, location = "Site", distance = "", accentColor = "#F59E0B" } = props;
+  const { lat = 33.7447, lng = -118.3739, location = "Site", distance = "", accentColor = "#F59E0B", secondaryColor = "#EF4444" } = props;
   const frame = useCurrentFrame();
   const pulse = interpolate(frame, [0, 45, 90], [1, 1.8, 1]);
+  const ringOpacity = interpolate(frame, [0, 45, 90], [1, 0, 1]);
+  const scale = interpolate(frame, [0, 30, 90], [1, 1.4, 1]);
   const x = ((lng + 180) / 360) * 100;
   const y = ((90 - lat) / 180) * 100;
   return (
     <div style={{ backgroundColor: "#0D0F12", width: "100%", height: "100%", minHeight: "1080px", color: "#FFFFFF", position: "relative", overflow: "hidden" }}>
-      <div style={{ position: "absolute", left: `${x}%`, top: `${y}%`, transform: `translate(-50%, -50%) scale(${pulse})`, width: 120, height: 120, border: "2px solid #FACC15", borderRadius: "50%", opacity: interpolate(frame, [0, 45, 90], [1, 0, 1]), pointerEvents: "none" }} />
-      <div style={{ position: "absolute", left: `${x}%`, top: `${y}%`, transform: `translate(-50%, -50%) scale(${scale})`, width: 40, height: 40, background: accentColor, border: "3px solid #0D0F12", borderRadius: "50% 50% 50% 0", transformOrigin: "bottom", zIndex: 10 }} />
-      <div style={{ position: "absolute", left: `${x}%`, top: `${y}%`, transform: "translate(-50%, -150%)", fontSize: 32, fontWeight: "bold", color: accentColor, zIndex: 10, width: 200, left: `calc(${x}% - 100px)` }}>{location}</div>
-      <div style={{ position: "absolute", left: `${x}%`, top: `${y}%`, transform: "translate(-50%, -105%)", fontSize: 24, color: "#FFFFFF", opacity: 0.9, zIndex: 10 }}>{distance}</div>
+      <div style={{ position: "absolute", left: `${x}%`, top: `${y}%`, transform: `translate(-50%, -50%) scale(${pulse})`, width: 120, height: 120, border: "2px solid #FACC15", borderRadius: "50%", opacity: ringOpacity, pointerEvents: "none", animation: "none" }} />
+      <div style={{ position: "absolute", left: `${x}%`, top: `${y}%`, transform: `translate(-50%, -50%) scale(${scale})`, width: 40, height: 40, background: accentColor, border: "3px solid #0D0F12", borderRadius: "50% 50% 50% 0", transformOrigin: "bottom", boxShadow: `0 0 30px rgba(250, 204, 21, 0.6), 0 0 60px rgba(250, 204, 21, 0.3)`, zIndex: 10 }} />
+      <div style={{ position: "absolute", left: `${x}%`, top: `${y}%`, transform: "translate(-50%, -150%)", fontSize: 32, fontWeight: "bold", color: accentColor, whiteSpace: "normal", textAlign: "center", textShadow: "0 2px 4px rgba(0,0,0,0.8)", zIndex: 10, width: 200, left: `calc(${x}% - 100px)` }}>{location}</div>
+      <div style={{ position: "absolute", left: `${x}%`, top: `${y}%`, transform: "translate(-50%, -105%)", fontSize: 24, color: "#FFFFFF", opacity: 0.9, whiteSpace: "normal", textAlign: "center", zIndex: 10 }}>{distance}</div>
     </div>
   );
 };
@@ -109,7 +102,7 @@ const AnimatedBarChart = (props: any) => {
   const { data = [{ label: "Item", value: 1, source: "Source" }], accentColor = "#F59E0B" } = props;
   const frame = useCurrentFrame();
   return (
-    <div style={{ backgroundColor: "#0D0F12", width: "100%", height: "100%", minHeight: "1080px", padding: 80, color: "#FFFFFF", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+    <div style={{ backgroundColor: "#0D0F12", width: "100%", height: "100%", minHeight: "1080px", padding: 80, boxSizing: "border-box", color: "#FFFFFF", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
       <div style={{ display: "flex", gap: 60, flexWrap: "wrap", justifyContent: "center" }}>
         {data.map((d: any, i: number) => {
           const height = interpolate(frame, [0, 60], [0, d.value * 100]);
@@ -126,7 +119,7 @@ const AnimatedBarChart = (props: any) => {
 };
 
 const LegalDocHighlight = (props: any) => {
-  const { sentence = "", highlightIdx = [2, 3], accentColor = "#F59E0B" } = props;
+  const { sentence = "", highlightIdx = [2, 3], accentColor = "#F59E0B", secondaryColor = "#EF4444" } = props;
   const words = sentence.split(" ");
   return (
     <div style={{ backgroundColor: "#0D1117", width: "100%", height: "100%", minHeight: "1080px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", fontFamily: "Georgia, serif", color: "#FFFFFF", fontSize: 32, lineHeight: 1.8, padding: 48, boxSizing: "border-box" }}>
@@ -150,7 +143,6 @@ const components: Record<string, React.FC<any>> = {
 };
 
 export const MainDoc = () => {
-  const { width, height } = useVideoConfig();
   const sceneCount = scenes.length;
   const perScene = Math.floor(durationInFrames / sceneCount);
   const frame = useCurrentFrame();
@@ -168,7 +160,7 @@ export const MainDoc = () => {
           return (
             <TransitionSeries.Sequence key={i} durationInFrames={perScene}>
               <TS_Transition presentation={i === 0 ? fade() : slide({ direction: "from-right" as const })}>
-                <div style={{ backgroundColor: themeCtx.background, width: width, height: height, minHeight: "1080px", padding: 48, boxSizing: "border-box", position: "relative" }}>
+                <div style={{ backgroundColor: themeCtx.background, width: "100%", height: "100%", minHeight: "1080px", padding: 48, boxSizing: "border-box", position: "relative" }}>
                   <Comp {...resolved} theme={themeCtx} />
                 </div>
               </TS_Transition>
