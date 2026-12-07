@@ -4,6 +4,7 @@ stickman animate cloud — cloud pipeline
 Zero-local-render: runs only on GitHub Actions.
 Modes:
   prepare  — Gemini scene director pass + rate-limited TTS + exact audio sync -> build/synced_manifest.json
+           + fetches dynamic media (Wikimedia Commons / Pixabay) into remotion-template/public/media/
   concat   — ffmpeg -c copy stitch of build/chunk_0.mp4..build/chunk_3.mp4 -> build/final_video.mp4
 """
 
@@ -25,6 +26,7 @@ SYNCED = ROOT / "build" / "synced_manifest.json"
 BUILD_DIR = ROOT / "build"
 BUILD_IMG_DIR = ROOT / "public" / "build"
 ASSETS = ROOT / "public" / "assets"
+MEDIA_DIR = ROOT / "remotion-template" / "public" / "media"
 
 FPS = 30
 WORDS_LIMIT = 18
@@ -502,7 +504,13 @@ def prepare(api_keys=None):
     # Persist (possibly refined) scenes so build_audio.py reads the current scene list.
     MANIFEST.write_text(json.dumps(manifest, indent=2))
 
-    # b) Audio generation via scripts/build_audio.py (edge-tts default).
+    # b) Fetch dynamic media (Wikimedia Commons / Pixabay) for every scene
+    #    into remotion-template/public/media/. Falls back to procedural SVG
+    #    illustrations when offline.
+    log("Fetching dynamic media for all scenes")
+    fetch_scene_media(scenes)
+
+    # c) Audio generation via scripts/build_audio.py (edge-tts default).
     #    Generates public/assets/<scene-id>.mp3 + .vtt and updates
     #    project/manifest.json with audioFile, startFrame, durationInFrames.
     log("Generating audio via scripts/build_audio.py")
@@ -524,8 +532,8 @@ def prepare(api_keys=None):
     if cursor == 0 and synced_scenes:
         cursor = sum(int(s.get("durationInFrames", 0)) for s in synced_scenes)
 
-    # Concatenate all per-scene narration into a single full_narration.mp3 so
-    # MainDoc.tsx can play one continuous <Audio> track in sync with scenes.
+    # Concatenate all per-scene narration into a single full_narration.mp3
+    # so Remotion can play one continuous <Audio> track in sync with scenes.
     audio_files = [ASSETS / f"{s.get('id', f'scene-{i+1}')}.mp3" for i, s in enumerate(synced_scenes)]
     existing_audio = [str(a) for a in audio_files if a.exists()]
     if existing_audio:
@@ -612,7 +620,50 @@ export const fps = {fps};
 
 
 
-def concat():
+def fetch_scene_media(scenes):
+    """Fetch dynamic media (Wikimedia Commons / Pixabay) for every scene
+    into remotion-template/public/media/. Falls back to procedural SVG
+    illustrations when offline. Updates scenes in-place with media fields."""
+    MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+    for idx, s in enumerate(scenes):
+        scene_id = s.get("id", f"scene-{idx+1}")
+        query = s.get("bg_image_query") or s.get("visual_subject") or s.get("title", "")
+        # Use 2-3 concrete nouns: take first 2-3 words of the query
+        words = query.split()[:3]
+        query_2word = " ".join(words)
+        media_path = None
+        # Try Wikimedia Commons first
+        try:
+            media_bytes = fetch_best_image(query_2word, None)
+            if media_bytes:
+                ext = ".jpg"
+                fname = f"{scene_id}{ext}"
+                fpath = MEDIA_DIR / fname
+                fpath.write_bytes(media_bytes)
+                media_path = f"media/{fname}"
+                log(f"Fetched Wikimedia image for scene {scene_id}: {query_2word}")
+        except Exception as e:
+            log(f"Wikimedia fetch failed for scene {scene_id} ('{query_2word}'): {e}")
+        # Fallback: procedural SVG
+        if not media_path:
+            try:
+                svg_path = svg_cartoon_fallback(query_2word, idx)
+                if svg_path:
+                    # Copy SVG into media dir
+                    src = Path(svg_path)
+                    if src.exists():
+                        fname = f"{scene_id}.svg"
+                        fpath = MEDIA_DIR / fname
+                        fpath.write_text(src.read_text())
+                        media_path = f"media/{fname}"
+                        log(f"Generated SVG fallback for scene {scene_id}: {query_2word}")
+            except Exception as e:
+                log(f"SVG fallback failed for scene {scene_id}: {e}")
+        # Store media path in scene for MainDoc.tsx to use
+        if media_path:
+            s["media"] = media_path
+            s["media_type"] = s.get("media_type", "photo")
+            s["visual_subject"] = s.get("visual_subject", query_2word)
     log("Starting concat mode")
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
     inputs = [BUILD_DIR / f"chunk_{i}.mp4" for i in range(4)]
