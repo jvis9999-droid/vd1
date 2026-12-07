@@ -190,12 +190,12 @@ jobs:
           ./node_modules/.bin/remotion render "src/render_entry_${TS}.ts" MainDoc build/$OUT \
             --props ../build/synced_manifest.json \
             --width $WIDTH --height $HEIGHT --fps $FPS --scale=$SCALE --crf=$CRF --x264-preset=$PRESET \
-            --concurrency=2 --timeout=120000 --gl=angle
+            --concurrency=2 --timeout=120000
 
           # Cloud-render the original 1280x720 documentary thumbnail
           ./node_modules/.bin/remotion still "src/render_entry_${TS}.ts" Thumbnail build/THUMBNAIL.png \
             --props ../build/synced_manifest.json --width 1280 --height 720 --frame=0 \
-            --timeout=120000 --gl=angle
+            --timeout=120000
         env:
           RENDER_MODE: ${{ inputs.quality }}
           REMOTION_PUPPETEER_TIMEOUT: 120000
