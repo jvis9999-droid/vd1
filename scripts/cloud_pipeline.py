@@ -20,6 +20,13 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from gomotion_pipeline import (
+    apply_editorial_rules,
+    fetch_gomotion_media,
+    mix_soundtrack,
+    report_editorial_metrics,
+)
+
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "project" / "manifest.json"
 SCHEMA = ROOT / "templates" / "manifest_schema.json"
@@ -554,7 +561,7 @@ def prepare(api_keys=None):
     # Guard against empty scenes array (crash-proof).
     if not scenes:
         raise RuntimeError("project/manifest.json has no scenes; refusing to create a blank render")
-    if api_keys and not scenes_already_structured(scenes):
+    if api_keys and not scenes_already_structured(scenes) and manifest.get("engine_version") != "gomotion-2":
         log("Running Cloud Scene Director pass (gemini-2.5-flash)")
         try:
             refined = refine_scenes_with_gemini(manifest, api_keys)
@@ -570,6 +577,11 @@ def prepare(api_keys=None):
         reason = "no Gemini API key configured" if not api_keys else "scenes already structured"
         log(f"Skipping Gemini director pass ({reason}); using local project/manifest.json scenes")
 
+    # Apply location triggers, transition ratios, captions default, and graphic buffers.
+    scenes = apply_editorial_rules(manifest, scenes)
+    manifest["scenes"] = scenes
+    manifest.setdefault("bottom_captions", False)
+
     # Persist (possibly refined) scenes so build_audio.py reads the current scene list.
     MANIFEST.write_text(json.dumps(manifest, indent=2))
 
@@ -578,7 +590,7 @@ def prepare(api_keys=None):
     #    illustrations when offline. Never fails the pipeline.
     log("Fetching dynamic media for all scenes")
     try:
-        fetch_scene_media(scenes)
+        fetch_gomotion_media(scenes)
     except Exception as e:
         log(f"Media fetch failed entirely: {e}; continuing without media")
 
@@ -609,6 +621,7 @@ def prepare(api_keys=None):
     cursor = int(manifest.get("totalFrames") or 0)
     if cursor == 0 and synced_scenes:
         cursor = sum(int(s.get("durationInFrames", 0)) for s in synced_scenes)
+    report_editorial_metrics(synced_scenes)
 
     # Concatenate all per-scene narration into a single full_narration.mp3
     # so Remotion can play one continuous <Audio> track in sync with scenes.
@@ -631,6 +644,9 @@ def prepare(api_keys=None):
     else:
         full_audio = None
         log("No per-scene audio files found; skipping concatenation")
+
+    if full_audio:
+        full_audio = mix_soundtrack(full_audio, synced_scenes, cursor, manifest.get("fps", FPS))
 
     synced_manifest = {
         **manifest,

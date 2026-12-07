@@ -27,6 +27,7 @@ Runs locally and on GitHub Actions (Linux). Never renders video.
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -60,6 +61,14 @@ def gemini_keys():
     return keys
 
 
+def narration_text(text):
+    """Add natural spoken pauses after chapter markers and headline numbers."""
+    text = re.sub(r"(?i)\b(chapter\s+[a-z0-9]+)\b(?![.,;:!?])", r"\1,", text)
+    number = r"(?:\d[\d,.]*|one hundred|one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)"
+    text = re.sub(rf"(?i)\b({number}\s+(?:billion|million|thousand|percent|psi)\b)", r"\1,", text)
+    return text
+
+
 def tts_edge(text, out_mp3, out_vtt, voice=DEFAULT_VOICE, rate=DEFAULT_RATE):
     """Generate MP3 + word-level VTT via edge-tts.
 
@@ -78,7 +87,7 @@ def tts_edge(text, out_mp3, out_vtt, voice=DEFAULT_VOICE, rate=DEFAULT_RATE):
         audio_chunks.clear()
 
         async def _run():
-            communicate = edge_tts.Communicate(text, voice, rate=rate)
+            communicate = edge_tts.Communicate(narration_text(text), voice, rate=rate)
             async for event in communicate.stream():
                 if event["type"] == "audio":
                     audio_chunks.append(event["data"])

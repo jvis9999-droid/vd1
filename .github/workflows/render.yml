@@ -87,6 +87,8 @@ jobs:
           GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
           GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
 
       - name: Stage synced manifest, generated scene data, and media
         run: |
@@ -137,10 +139,12 @@ jobs:
           assert scenes, 'No scenes in synced manifest'
           for index, scene in enumerate(scenes, 1):
               assert scene.get('component'), f'Scene {index} has no component'
-              media = str(scene.get('media', '')).replace('\\', '/').removeprefix('public/')
-              assert media, f'Scene {index} has no media'
-              media_path = Path('remotion-template/public') / media
-              assert media_path.is_file() and media_path.stat().st_size > 1000, f'Missing media: {media_path}'
+              graphic = scene.get('component') in {'SilhouetteTerritoryMap', 'ThesisStatementCard', 'ActorNodeBoard', 'TelemetryCurveAndGauge', 'KineticQuoteCard', 'InteractiveMapPin', 'AnimatedBarChart', 'LegalDocHighlight'} or scene.get('media_type') == 'graphic'
+              if not graphic:
+                  media = str(scene.get('media', '')).replace('\\', '/').removeprefix('public/')
+                  assert media, f'Scene {index} has no media'
+                  media_path = Path('remotion-template/public') / media
+                  assert media_path.is_file() and media_path.stat().st_size > 1000, f'Missing media: {media_path}'
           print(f'Validated {len(scenes)} non-empty scenes with local media')
           PY
 
@@ -161,6 +165,11 @@ jobs:
             --props ../build/synced_manifest.json \
             --width $WIDTH --height $HEIGHT --fps $FPS --scale=$SCALE --crf=$CRF --x264-preset=$PRESET \
             --concurrency=2 --timeout=120000 --gl=angle
+
+          # Cloud-render the original 1280x720 documentary thumbnail
+          ./node_modules/.bin/remotion still "src/render_entry_${TS}.ts" Thumbnail build/THUMBNAIL.png \
+            --props ../build/synced_manifest.json --width 1280 --height 720 --frame=0 \
+            --timeout=120000 --gl=angle
         env:
           RENDER_MODE: ${{ inputs.quality }}
           REMOTION_PUPPETEER_TIMEOUT: 120000
@@ -169,18 +178,24 @@ jobs:
       - name: Install Pillow (QA contact sheet)
         run: pip install Pillow
 
-      - name: Mux narration audio into rendered video (ffmpeg)
+      - name: Mux narration, ambient score, and SFX into rendered video (ffmpeg)
         run: |
           mkdir -p output
-          if [ -f remotion-template/public/assets/full_narration.mp3 ]; then
-            ffmpeg -y -i remotion-template/build/$OUT -i remotion-template/public/assets/full_narration.mp3 \
-              -c:v copy -c:a aac -shortest output/DRAFT_360p_with_audio.mp4
+          AUDIO=""
+          if [ -f remotion-template/public/assets/full_mix.mp3 ]; then
+            AUDIO="remotion-template/public/assets/full_mix.mp3"
+          elif [ -f remotion-template/public/assets/full_narration.mp3 ]; then
+            AUDIO="remotion-template/public/assets/full_narration.mp3"
+          fi
+          if [ -n "$AUDIO" ]; then
+            ffmpeg -y -i remotion-template/build/$OUT -i "$AUDIO"               -c:v copy -c:a aac -shortest output/DRAFT_360p_with_audio.mp4
             mv output/DRAFT_360p_with_audio.mp4 output/DRAFT_360p.mp4
-            echo "Muxed narration audio into DRAFT_360p.mp4"
+            echo "Muxed final sound design into DRAFT_360p.mp4"
           else
-            echo "No full_narration.mp3 found; copying render without audio"
+            echo "No narration track found; copying render without audio"
             cp remotion-template/build/$OUT output/DRAFT_360p.mp4
           fi
+          cp remotion-template/build/THUMBNAIL.png output/THUMBNAIL.png
 
       - name: Produce qa_grid.jpg
         run: python scripts/visual_qa.py
@@ -200,4 +215,11 @@ jobs:
         with:
           name: qa_grid
           path: output/qa_grid.jpg
+          retention-days: 1
+
+      - name: Upload THUMBNAIL.png
+        uses: actions/upload-artifact@v4
+        with:
+          name: THUMBNAIL
+          path: output/THUMBNAIL.png
           retention-days: 1

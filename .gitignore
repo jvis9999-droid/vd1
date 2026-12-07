@@ -20,3 +20,7 @@ token.json
 gdrive_service_account.json
 gdrive_token.json
 public/assets/
+reference/
+output/qa_grid.jpg
+output/THUMBNAIL.png
+output/DRAFT_360p.mp4
