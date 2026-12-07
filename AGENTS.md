@@ -91,3 +91,9 @@ This keeps the entire trigger → watch → download → delete loop inside Open
 - `approve` (draft): compress `project/manifest.json` → `gh workflow run render.yml -f manifest_gz_b64="$(gzip -c project/manifest.json | base64 -w0)" -f quality=360p`, then block on `gh run watch <run_id> --exit-status`, then download `DRAFT_360p` + `qa_grid` to `./out/` and delete the remote artifact via `gh api`.
 - `final`: same as `approve` but `-f quality=1080p`, then download to `./out/`.
 - `render 1080p`: `gh workflow run render.yml -f manifest_gz_b64="$(gzip -c project/manifest.json | base64 -w0)" -f quality=1080p`, block on `gh run watch <run_id> --exit-status`, download via `gh run download` / `fetch_artifacts.py`, delete artifact via `gh api`.
+
+## Git credentials (avoid the account-selector popup)
+- `GITHUB_TOKEN` is **not** in `.env`; it comes from Git Credential Manager. To stop Windows Git Credential Manager popups on push:
+  - `git config credential.helper ""` (locally, disables the popup)
+  - `git remote set-url origin https://jvis9999-droid:${GITHUB_TOKEN}@github.com/jvis9999-droid/vd1.git` (embed the PAT in the remote URL)
+- When cloning fresh repos, add the same rule: disable `credential.helper` and embed the PAT in the origin URL so `gh`/`git` never prompts interactively on headless runners.
