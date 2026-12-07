@@ -1,7 +1,6 @@
 import {
   Composition,
   staticFile,
-  Img,
   interpolate,
   useCurrentFrame,
   useVideoConfig,
@@ -46,15 +45,17 @@ const KenBurnsBG = (props: { media?: string }) => {
         width: "100%",
         height: "100%",
         overflow: "hidden",
+        transform: `scale(${zoom})`,
+        transformOrigin: "top left",
       }}
     >
-      <Img
-        src={staticFile(`/${media}`)}
+      <div
         style={{
           width: "100%",
           height: "100%",
-          objectFit: "cover",
-          transform: `scale(${zoom})`,
+          backgroundImage: `url(${staticFile(`/${media}`)})`,
+          backgroundSize: "cover",
+          backgroundPosition: "center",
           opacity: 0.62,
         }}
       />
@@ -114,6 +115,7 @@ export const MainDoc = () => {
   return (
     <div
       style={{
+        backgroundColor: BACKGROUND,
         width: 1920,
         height: 1080,
         transform: `scale(${width / 1920})`,
