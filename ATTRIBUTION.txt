@@ -1,28 +1,28 @@
 VIDRUSH / GOMOTION — MEDIA ATTRIBUTION
 ====================================================
 
-scene-2: WIKIMEDIA COMMONS / CC BY 2.0 / Puteri Harbour in Johor, Malaysia.jpg
-scene-3: WIKIMEDIA COMMONS / CC BY-SA 3.0 / Vilnius Modern Skyline At Dusk, Lithuania - Diliff.jpg
-scene-4: WIKIMEDIA COMMONS / CC BY-SA 4.0 / 2020-06-21 - Landgewinnung vorm Deich.jpg
-scene-6: WIKIMEDIA COMMONS / CC BY 4.0 / 20230107 Construction Site Nuremberg.jpg
-scene-7: WIKIMEDIA COMMONS / CC BY 2.0 / Puteri Harbour in Johor, Malaysia.jpg
-scene-8: WIKIMEDIA COMMONS / CC BY 2.0 / Puteri Harbour in Johor, Malaysia.jpg
-scene-10: WIKIMEDIA COMMONS / CC BY-SA 3.0 / Lima, Urban Skyline--Ciudad de Lima, Skyline urbano.jpg
-scene-11: WIKIMEDIA COMMONS / CC BY-SA 4.0 / Cape Town (ZA), Waterfront, Kran -- 2024 -- 2907.jpg
-scene-12: WIKIMEDIA COMMONS / CC BY-SA 3.0 / Empty apartment living room.jpg
-scene-14: WIKIMEDIA COMMONS / CC BY 2.0 / Empty Singapore-Malaysia Causeway 2.jpg
-scene-15: WIKIMEDIA COMMONS / CC BY-SA 2.0 / Luxury apartments - geograph.org.uk - 4663914.jpg
-scene-16: WIKIMEDIA COMMONS / CC BY-SA 2.0 / Money Changers in Hargeisa, Somaliland (30479697210).jpg
-scene-18: WIKIMEDIA COMMONS / CC BY-SA 4.0 / A meeting room at Government Office of Vietnam.jpg
-scene-19: WIKIMEDIA COMMONS / CC BY-SA 3.0 / Rajshahi College Political Science Building .jpg
-scene-20: WIKIMEDIA COMMONS / CC BY 4.0 / Row of mangrove near the coast in Pantai Mangrove Kampoeng Nipah.jpg
-scene-21: WIKIMEDIA COMMONS / CC BY-SA 4.0 / Pécheur sur son bateau à Kerkennah.jpg
-scene-22: WIKIMEDIA COMMONS / CC BY-SA 4.0 / City of London skyline from London City Hall - Sept 2015 - Crop Aligned.jpg
-scene-24: WIKIMEDIA COMMONS / CC BY 2.0 / Puteri Harbour in Johor, Malaysia.jpg
-scene-25: WIKIMEDIA COMMONS / CC BY-SA 4.0 / Lower Manhattan from Governors Island August 2017 panorama.jpg
-scene-26: WIKIMEDIA COMMONS / CC BY-SA 2.0 / Office blocks in Oxford Business Park - geograph.org.uk - 6541746.jpg
-scene-27: WIKIMEDIA COMMONS / CC BY-SA 2.0 / Modern offices, Dublin Castle - geograph.org.uk - 6025551.jpg
-scene-28: WIKIMEDIA COMMONS / CC BY-SA 4.0 / Skylight in the abandoned City Hall Station (32155).jpg
-scene-29: WIKIMEDIA COMMONS / CC BY-SA 4.0 / Cambridge skyline November 2016 panorama.jpg
+scene-2: PIXABAY / justintaannix
+scene-3: PIXABAY VIDEO
+scene-4: PIXABAY VIDEO
+scene-6: PIXABAY VIDEO
+scene-7: PIXABAY VIDEO
+scene-8: PIXABAY / kordi_vahle
+scene-10: PIXABAY VIDEO
+scene-11: PIXABAY VIDEO
+scene-12: PIXABAY VIDEO
+scene-14: PIXABAY / sonharam0
+scene-15: PIXABAY VIDEO
+scene-16: PIXABAY VIDEO
+scene-18: PIXABAY VIDEO
+scene-19: PIXABAY VIDEO
+scene-20: PIXABAY VIDEO
+scene-21: PIXABAY VIDEO
+scene-22: PIXABAY VIDEO
+scene-24: PIXABAY VIDEO
+scene-25: PIXABAY VIDEO
+scene-26: PIXABAY VIDEO
+scene-27: PIXABAY VIDEO
+scene-28: PIXABAY VIDEO
+scene-29: PIXABAY VIDEO
 
 Licenses: Wikimedia Commons / Pexels / Pixabay — CC0, Public Domain, CC-BY-3.0, CC-BY-4.0.

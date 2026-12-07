@@ -20,11 +20,29 @@ import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# Load .env (local API keys) without requiring python-dotenv.
+def _load_env():
+    env_path = ROOT / ".env"
+    if not env_path.exists():
+        return
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        k = k.strip()
+        v = v.strip().strip('"').strip("'")
+        if k and k not in os.environ:
+            os.environ[k] = v
+
+_load_env()
 PROJECT_ASSETS = ROOT / "project" / "assets"
 MEDIA_DIR = ROOT / "remotion-template" / "public" / "media"
 ASSETS = ROOT / "public" / "assets"
 WIKIMEDIA_API = "https://commons.wikimedia.org/w/api.php"
-USER_AGENT = "VidRushGoMotion/2.0 (https://github.com/jvis9999-droid/vd1)"
+USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+BROWSER_HEADERS = {"User-Agent": USER_AGENT, "Accept": "application/json, text/plain, */*"}
 WIKIMEDIA_NEGATIVE_KEYWORDS = (
     "comic", "strip", "papyrus", "painting", "museum", "spain", "quebec",
     "melbourne", "dubai", "palm jumeirah",
@@ -285,7 +303,11 @@ def pexels_asset(query, index, want_video):
 
 
 def pixabay_asset(query, index, want_video):
-    key = os.environ.get("PIXABAY_API_KEY")
+    key = os.environ.get("PIXABAY_API_KEY", "")
+    if not key:
+        return None
+    # Strip accidental quotes / whitespace so a copied .env value is usable.
+    key = key.strip().strip('"').strip("'")
     if not key:
         return None
     try:
@@ -326,6 +348,100 @@ def pixabay_asset(query, index, want_video):
         return None
 
 
+def wikimedia_video_asset(query, index):
+    """Zero-key Wikimedia Commons video search (filetype:video) for .webm/.mp4 clips."""
+    try:
+        results = request_json(WIKIMEDIA_API, {
+            "action": "query", "list": "search", "srsearch": f"{query} filetype:video",
+            "srnamespace": 6, "srlimit": 8, "format": "json",
+        }).get("query", {}).get("search", [])
+        titles = [
+            result["title"] for result in results
+            if result.get("title") and not wikimedia_blocked(json.dumps(result, ensure_ascii=False))
+        ]
+        if not titles:
+            return None
+        pages = request_json(WIKIMEDIA_API, {
+            "action": "query", "titles": "|".join(titles), "prop": "imageinfo",
+            "iiprop": "url|size|extmetadata", "iiurlwidth": 1600, "format": "json",
+        }).get("query", {}).get("pages", {}).values()
+        candidates = []
+        for page in pages:
+            for info in page.get("imageinfo", []):
+                url = (info.get("thumburl") or info.get("url") or "").lower()
+                if not url.endswith((".webm", ".mp4", ".ogg", ".ogv")):
+                    continue
+                metadata = info.get("extmetadata", {})
+                license_name = metadata.get("LicenseShortName", {}).get("value", "")
+                if not license_allowed(license_name):
+                    continue
+                if info.get("width", 0) >= 640 and info.get("height", 0) > 0:
+                    candidates.append((info, page.get("title", "COMMONS"), license_name))
+        if not candidates:
+            return None
+        info, title, license_name = max(candidates, key=lambda item: item[0].get("width", 0))
+        url = info.get("thumburl") or info.get("url")
+        raw, _ = request_bytes(url, timeout=180)
+        if len(raw) < 4096:
+            return None
+        ext = ".webm" if url.lower().endswith(".webm") else ".mp4"
+        destination = MEDIA_DIR / f"scene_{index:02d}{ext}"
+        destination.write_bytes(raw)
+        clean_title = title.removeprefix("File:")[:86]
+        return {
+            "media": f"media/{destination.name}", "media_type": "video",
+            "media_source": f"WIKIMEDIA COMMONS VIDEO / {license_name.upper()} / {clean_title}",
+        }
+    except Exception as exc:
+        log(f"Wikimedia video '{query}' unavailable: {exc}")
+        return None
+
+
+def archive_org_video_asset(query, index):
+    """Zero-key Archive.org .mp4 fallback for generic video scenes."""
+    try:
+        params = {
+            "q": f"{query} AND (mediatype:movies) AND (format:MPEG4)",
+            "fl[]": ["identifier", "title"],
+            "rows": "5", "output": "json",
+        }
+        data = request_json("https://archive.org/advancedsearch.php", params)
+        docs = data.get("response", {}).get("docs", [])
+        if not docs:
+            return None
+        ident = docs[0].get("identifier") if isinstance(docs[0], dict) else docs[0]
+        if not ident:
+            return None
+        meta = request_json(f"https://archive.org/metadata/{ident}")
+        files = meta.get("files", [])
+        mp4 = None
+        for f in files:
+            name = f.get("name", "")
+            if name.lower().endswith(".mp4") and f.get("format") == "MPEG4":
+                mp4 = f
+                break
+        if not mp4:
+            return None
+        url = mp4.get("url") or mp4.get("src")
+        if not url:
+            return None
+        if not url.startswith("http"):
+            url = f"https://archive.org/download/{ident}/{url}"
+        raw, _ = request_bytes(url, timeout=180)
+        if len(raw) < 4096:
+            return None
+        destination = MEDIA_DIR / f"scene_{index:02d}.mp4"
+        destination.write_bytes(raw)
+        title = meta.get("metadata", {}).get("title", ident)
+        return {
+            "media": f"media/{destination.name}", "media_type": "video",
+            "media_source": f"ARCHIVE.ORG / {title}",
+        }
+    except Exception as exc:
+        log(f"Archive.org '{query}' unavailable: {exc}")
+        return None
+
+
 def fetch_gomotion_media(scenes):
     """Fetch relevant licensed media; never substitute wireframe placeholders."""
     if not scenes:
@@ -363,7 +479,13 @@ def fetch_gomotion_media(scenes):
                 if asset:
                     break
 
-        # 3) Generic photo fallback from Commons / providers for any remaining scene.
+        # 3) Zero-key video fallbacks so video scenes always get real .mp4/.webm.
+        if not asset and prefer_video:
+            asset = wikimedia_video_asset(query, index)
+        if not asset and prefer_video:
+            asset = archive_org_video_asset(query, index)
+
+        # 4) Generic photo fallback from Commons / providers for any remaining scene.
         if not asset:
             asset = wikimedia_asset(query, index, landmark=landmark)
             # For exact local landmarks with no Commons image, try a broader
