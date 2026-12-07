@@ -9,6 +9,7 @@ Modes:
 """
 
 import base64
+import html
 import json
 import mimetypes
 import os
@@ -552,8 +553,7 @@ def prepare(api_keys=None):
     scenes = manifest.get("scenes", [])
     # Guard against empty scenes array (crash-proof).
     if not scenes:
-        log("WARNING: project/manifest.json has no scenes; aborting prepare.")
-        return
+        raise RuntimeError("project/manifest.json has no scenes; refusing to create a blank render")
     if api_keys and not scenes_already_structured(scenes):
         log("Running Cloud Scene Director pass (gemini-2.5-flash)")
         try:
@@ -582,6 +582,10 @@ def prepare(api_keys=None):
     except Exception as e:
         log(f"Media fetch failed entirely: {e}; continuing without media")
 
+    # Persist media assignments before build_audio.py rereads the manifest.
+    manifest["scenes"] = scenes
+    MANIFEST.write_text(json.dumps(manifest, indent=2))
+
     # c) Audio generation via scripts/build_audio.py (edge-tts default).
     #    Generates public/assets/<scene-id>.mp3 + .vtt and updates
     #    project/manifest.json with audioFile, startFrame, durationInFrames.
@@ -600,6 +604,8 @@ def prepare(api_keys=None):
     # Re-read the audio-synced manifest.
     manifest = json.loads(MANIFEST.read_text())
     synced_scenes = manifest.get("scenes", [])
+    if not synced_scenes:
+        raise RuntimeError("Audio sync produced no scenes; refusing to create a blank render")
     cursor = int(manifest.get("totalFrames") or 0)
     if cursor == 0 and synced_scenes:
         cursor = sum(int(s.get("durationInFrames", 0)) for s in synced_scenes)
@@ -645,21 +651,22 @@ def prepare(api_keys=None):
     scenes_ts = []
     for s in synced_scenes:
         # Strip public/ prefix from audioFile so staticFile() works correctly
-        scene_audio = s.get("audioFile", "")
+        scene_audio = str(s.get("audioFile", "")).replace("\\", "/")
         if scene_audio.startswith("public/"):
             scene_audio = scene_audio[len("public/"):]
-        entry = {
+        # Preserve the complete scene contract: component, titles, quote, map
+        # coordinates, chart data, legal highlighting, media, and accent props.
+        entry = dict(s)
+        entry.update({
             "id": s.get("id", ""),
+            "component": s.get("component") or "KineticQuoteCard",
             "sentence": s.get("sentence", s.get("narration", s.get("text", ""))),
             "audioFile": scene_audio,
             "startFrame": s.get("startFrame", 0),
             "durationInFrames": s.get("durationInFrames", 0),
             "chartPeakFrame": s.get("chartPeakFrame", 0),
             "template": s.get("template", "stickman_scene"),
-        }
-        for opt in ("persona", "stickmanPose", "expression", "prop", "chart", "sfx", "voice", "bgImage", "bg_image_query", "visual_prompt", "characters", "shot", "pattern_interrupt", "media", "search_query", "visual_subject", "accentColor", "secondaryColor"):
-            if s.get(opt):
-                entry[opt] = s[opt]
+        })
         scenes_ts.append(entry)
     theme = manifest.get("theme", {})
     duration_in_frames = cursor if cursor > 0 else manifest.get("durationInFrames", 0)
@@ -692,54 +699,107 @@ export const fps = {fps};
 
 
 
-def fetch_scene_media(scenes):
-    """Ensure a real hi-res photo exists for every scene in
-    remotion-template/public/media/scene_X.jpg and set each scene's `media`
-    field so MainDoc.tsx renders it full-bleed with Ken Burns zoom.
+def procedural_media_fallback(scene, idx, query):
+    """Write a rich, high-contrast editorial SVG when no real photo is available."""
+    component = scene.get("component", "KineticQuoteCard")
+    label = html.escape((scene.get("title") or query or "FOREST CITY").upper())
+    if component == "InteractiveMapPin":
+        artwork = """
+  <path d="M0 250 L420 190 L690 320 L990 240 L1230 330 L1550 210 L1920 270 L1920 0 L0 0Z" fill="#294A3C"/>
+  <path d="M0 720 L330 630 L620 760 L940 660 L1280 790 L1580 640 L1920 730 L1920 1080 L0 1080Z" fill="#1C3C34"/>
+  <path d="M0 520 C420 390 720 640 1080 470 S1620 360 1920 490" fill="none" stroke="#38BDF8" stroke-width="90" opacity=".42"/>
+  <path d="M240 840 L720 560 L1110 610 L1540 350" fill="none" stroke="#F59E0B" stroke-width="10" stroke-dasharray="24 18"/>
+  <circle cx="1110" cy="610" r="170" fill="none" stroke="#F59E0B" stroke-width="12" opacity=".28"/>
+  <circle cx="1110" cy="610" r="100" fill="none" stroke="#F59E0B" stroke-width="14" opacity=".55"/>
+  <circle cx="1110" cy="610" r="34" fill="#F59E0B"/>
+  <circle cx="1110" cy="610" r="12" fill="#FFFFFF"/>
+"""
+    elif component == "AnimatedBarChart":
+        artwork = """
+  <g opacity=".9"><line x1="260" y1="820" x2="1700" y2="820" stroke="#8B949E" stroke-width="5"/>
+  <line x1="260" y1="250" x2="260" y2="820" stroke="#8B949E" stroke-width="5"/>
+  <rect x="410" y="300" width="220" height="520" fill="#F59E0B"/>
+  <rect x="790" y="650" width="220" height="170" fill="#EF4444"/>
+  <rect x="1170" y="740" width="220" height="80" fill="#F0F6FC"/>
+  <path d="M480 260 L870 560 L1260 700 L1580 790" fill="none" stroke="#EF4444" stroke-width="16"/>
+  <circle cx="480" cy="260" r="18" fill="#FFFFFF"/><circle cx="870" cy="560" r="18" fill="#FFFFFF"/><circle cx="1260" cy="700" r="18" fill="#FFFFFF"/></g>
+"""
+    elif component == "LegalDocHighlight":
+        artwork = """
+  <g transform="rotate(-5 960 540)"><rect x="460" y="170" width="1000" height="730" fill="#E7E0D2" opacity=".94"/>
+  <rect x="540" y="250" width="560" height="34" fill="#263445"/>
+  <rect x="540" y="340" width="760" height="20" fill="#64748B"/><rect x="540" y="400" width="690" height="20" fill="#64748B"/>
+  <rect x="540" y="460" width="740" height="20" fill="#64748B"/><rect x="540" y="540" width="510" height="52" fill="#F59E0B" opacity=".78"/>
+  <rect x="540" y="650" width="700" height="20" fill="#64748B"/><rect x="540" y="710" width="610" height="20" fill="#64748B"/>
+  <circle cx="1320" cy="760" r="86" fill="none" stroke="#EF4444" stroke-width="16"/><path d="M1260 760 L1380 760" stroke="#EF4444" stroke-width="14"/></g>
+"""
+    else:
+        artwork = """
+  <circle cx="1510" cy="230" r="110" fill="#F59E0B" opacity=".65"/>
+  <path d="M0 830 L1920 830" stroke="#38BDF8" stroke-width="110" opacity=".24"/>
+  <g fill="#26384A" stroke="#8B949E" stroke-width="4">
+  <rect x="120" y="430" width="250" height="400"/><rect x="420" y="250" width="280" height="580"/>
+  <rect x="760" y="370" width="230" height="460"/><rect x="1050" y="170" width="300" height="660"/>
+  <rect x="1410" y="390" width="260" height="440"/></g>
+  <g fill="#F59E0B" opacity=".78"><rect x="480" y="320" width="42" height="48"/><rect x="570" y="320" width="42" height="48"/>
+  <rect x="1110" y="250" width="48" height="54"/><rect x="1220" y="250" width="48" height="54"/>
+  <rect x="1110" y="350" width="48" height="54"/><rect x="1220" y="350" width="48" height="54"/>
+  <rect x="1470" y="470" width="48" height="54"/><rect x="1570" y="470" width="48" height="54"/></g>
+  <path d="M90 900 L1790 900" stroke="#F59E0B" stroke-width="8" stroke-dasharray="36 22"/>
+"""
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080">
+  <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#1D3347"/><stop offset="1" stop-color="#0D1117"/></linearGradient>
+  <pattern id="grid" width="120" height="120" patternUnits="userSpaceOnUse"><path d="M120 0H0V120" fill="none" stroke="#F59E0B" stroke-width="2" opacity=".13"/></pattern></defs>
+  <rect width="1920" height="1080" fill="url(#bg)"/><rect width="1920" height="1080" fill="url(#grid)"/>
+  {artwork}
+  <rect x="70" y="70" width="20" height="120" fill="#F59E0B"/>
+  <text x="120" y="130" fill="#F59E0B" font-family="Arial,sans-serif" font-size="34" font-weight="700" letter-spacing="5">SINKING ASSETS / VISUAL EVIDENCE</text>
+  <text x="120" y="185" fill="#F0F6FC" font-family="Arial,sans-serif" font-size="46" font-weight="900">{label}</text>
+</svg>"""
+    fpath = MEDIA_DIR / f"scene_{idx:02d}_fallback.svg"
+    fpath.write_text(svg, encoding="utf-8")
+    return f"media/{fpath.name}"
 
-    A real photo is always guaranteed: the pipeline first tries to refresh the
-    image from Wikimedia Commons (respecting the 2-word concrete-noun rule and
-    retrying on 429), but if the network is unavailable (e.g. GH Actions runner
-    IP blocked) it falls back to the committed photo in media/scene_X.jpg.
-    Never crashes: every scene ends up with a `media` path to a real photo."""
+
+def fetch_scene_media(scenes):
+    """Guarantee a topic-relevant local image for every scene.
+
+    Wikimedia Commons is attempted first with short concrete-noun queries. A
+    high-contrast procedural editorial SVG is written whenever search, download,
+    or validation fails, so no scene ever receives an empty media path.
+    """
     if not scenes:
-        log("No scenes to fetch media for; skipping media fetch.")
-        return
+        raise RuntimeError("No scenes supplied to media fetch")
     MEDIA_DIR.mkdir(parents=True, exist_ok=True)
-    for idx, s in enumerate(scenes):
+    for idx, scene in enumerate(scenes):
         scene_number = idx + 1
-        fname = f"scene_{scene_number}.jpg"
-        fpath = MEDIA_DIR / fname
-        media_path = f"media/{fname}"
-        # Prefer the director-assigned search_query, then title, then visual_subject.
-        query = s.get("search_query") or s.get("title") or s.get("visual_subject") or ""
-        words = query.split()[:3]
-        query_2word = " ".join(words)
-        refreshed = False
-        # Try to refresh from Wikimedia Commons when the network allows.
+        query = (
+            scene.get("search_query")
+            or scene.get("bg_image_query")
+            or scene.get("title")
+            or scene.get("visual_subject")
+            or "Forest City skyline"
+        )
+        concrete_query = " ".join(str(query).split()[:3]) or "city skyline"
+        photo_path = MEDIA_DIR / f"scene_{scene_number}.jpg"
+        media_path = None
         try:
-            media_bytes = fetch_best_image(query_2word, None)
-            if media_bytes:
-                fpath.write_bytes(media_bytes)
-                refreshed = True
-                log(f"Refreshed Wikimedia photo for scene {scene_number}: '{query_2word}' -> media/{fname}")
-        except Exception as e:
-            log(f"Wikimedia refresh failed for scene {scene_number} ('{query_2word}'): {e}")
-        # Guarantee a real photo: the committed media/scene_X.jpg always exists,
-        # so every scene renders a full-bleed photo even when Wikimedia is blocked.
-        if not fpath.exists():
-            log(f"ERROR: no committed photo at media/{fname} for scene {scene_number}")
-        # Store media path so MainDoc.tsx renders it via staticFile().
-        s["media"] = media_path
-        s["media_type"] = s.get("media_type", "photo")
-        s["visual_subject"] = s.get("visual_subject", query_2word or fname)
-        if refreshed:
-            log(f"Scene {scene_number} media refreshed from Wikimedia.")
-        else:
-            log(f"Scene {scene_number} using committed photo media/{fname}")
-        # Be polite to Wikimedia Commons: delay between scene fetches to avoid 429.
+            media_bytes = fetch_best_image(concrete_query, None)
+            if media_bytes and len(media_bytes) > 4096:
+                photo_path.write_bytes(media_bytes)
+                media_path = f"media/{photo_path.name}"
+                scene["media_type"] = "photo"
+                log(f"Wikimedia photo for scene {scene_number}: '{concrete_query}' -> {media_path}")
+        except Exception as exc:
+            log(f"Wikimedia failed for scene {scene_number} ('{concrete_query}'): {exc}")
+        if not media_path:
+            media_path = procedural_media_fallback(scene, scene_number, concrete_query)
+            scene["media_type"] = "procedural_svg"
+            log(f"Procedural high-contrast media for scene {scene_number} -> {media_path}")
+        scene["media"] = media_path
+        scene["visual_subject"] = scene.get("visual_subject") or concrete_query
         if idx < len(scenes) - 1:
-            time.sleep(2)
+            time.sleep(1)
 
 
 def concat():

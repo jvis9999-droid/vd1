@@ -23,7 +23,7 @@ export const InteractiveMapPin = ({
   return (
     <div
       style={{
-        backgroundColor: "#0D0F12",
+        backgroundColor: "rgba(13,17,23,.18)",
         width: "100%",
         height: "100%",
         minHeight: "1080px",
@@ -108,7 +108,6 @@ export const InteractiveMapPin = ({
           textShadow: "0 2px 4px rgba(0,0,0,0.8)",
           zIndex: 10,
           width: 200,
-          left: `calc(${x}% - 100px)`,
         }}
       >
         {location}
@@ -127,7 +126,7 @@ export const InteractiveMapPin = ({
           zIndex: 10,
         }}
       >
-        {distance} — 240-Acre Slide Zone
+        {distance}
       </div>
     </div>
   );

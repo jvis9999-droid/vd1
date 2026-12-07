@@ -88,10 +88,13 @@ jobs:
           GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 
-      - name: Stage synced manifest
+      - name: Stage synced manifest, generated scene data, and media
         run: |
-          mkdir -p public/_meta
+          mkdir -p public/_meta public/media
           cp build/synced_manifest.json public/_meta/synced_manifest.json
+          cp remotion-template/src/manifest-data.ts public/_meta/manifest-data.ts
+          cp -r remotion-template/public/media/. public/media/
+          test -s public/_meta/manifest-data.ts
 
       - name: Upload prepared assets
         uses: actions/upload-artifact@v4
@@ -110,16 +113,36 @@ jobs:
           name: prepared-assets
           path: public/
 
-      - name: Restore synced manifest
+      - name: Restore synced manifest and generated scene data
         run: |
           mkdir -p build
           cp public/_meta/synced_manifest.json build/synced_manifest.json
           cp public/_meta/synced_manifest.json remotion-template/src/current_manifest.json
+          cp public/_meta/manifest-data.ts remotion-template/src/manifest-data.ts
 
-      - name: Copy static assets into public/
+      - name: Copy static assets and fetched media into Remotion public/
         run: |
-          mkdir -p remotion-template/public/assets
-          cp -r public/assets/* remotion-template/public/assets/ 2>/dev/null || true
+          mkdir -p remotion-template/public/assets remotion-template/public/media
+          cp -r public/assets/. remotion-template/public/assets/
+          cp -r public/media/. remotion-template/public/media/
+
+      - name: Verify non-empty scene data and local media before rendering
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          manifest = json.loads(Path('build/synced_manifest.json').read_text())
+          scenes = manifest.get('scenes', [])
+          assert scenes, 'No scenes in synced manifest'
+          for index, scene in enumerate(scenes, 1):
+              assert scene.get('component'), f'Scene {index} has no component'
+              media = str(scene.get('media', '')).replace('\\', '/').removeprefix('public/')
+              assert media, f'Scene {index} has no media'
+              media_path = Path('remotion-template/public') / media
+              assert media_path.is_file() and media_path.stat().st_size > 1000, f'Missing media: {media_path}'
+          print(f'Validated {len(scenes)} non-empty scenes with local media')
+          PY
 
       - name: Install xvfb for headless rendering
         run: sudo apt-get install -y xvfb libgbm1 libxss1 libxtst6 libxrandr2 libasound2 libatk1.0-0 libatk-bridge2.0-0 libpango-1.0-0 libcairo-gobject2 libgdk-pixbuf2.0-0 libgtk-3-0
@@ -141,7 +164,7 @@ jobs:
         env:
           RENDER_MODE: ${{ inputs.quality }}
           REMOTION_PUPPETEER_TIMEOUT: 120000
-          REMOTION_CHROME_ARGS: "--no-sandbox --disable-dev-shm-usage --disable-gpu --disable-software-rasterizer --disable-features=VizDisplayCompositor"
+          REMOTION_CHROME_ARGS: "--no-sandbox --disable-dev-shm-usage"
 
       - name: Install Pillow (QA contact sheet)
         run: pip install Pillow
