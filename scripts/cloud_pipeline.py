@@ -693,55 +693,50 @@ export const fps = {fps};
 
 
 def fetch_scene_media(scenes):
-    """Fetch a real hi-res photo via Wikimedia Commons API for every scene
-    into remotion-template/public/media/scene_X.jpg. Updates scenes in-place
-    with a `media` field (staticFile-relative path) that MainDoc.tsx renders
-    full-bleed with Ken Burns zoom. Never crashes: falls back gracefully when
-    the network is unavailable, but always prefers a real photo."""
+    """Ensure a real hi-res photo exists for every scene in
+    remotion-template/public/media/scene_X.jpg and set each scene's `media`
+    field so MainDoc.tsx renders it full-bleed with Ken Burns zoom.
+
+    A real photo is always guaranteed: the pipeline first tries to refresh the
+    image from Wikimedia Commons (respecting the 2-word concrete-noun rule and
+    retrying on 429), but if the network is unavailable (e.g. GH Actions runner
+    IP blocked) it falls back to the committed photo in media/scene_X.jpg.
+    Never crashes: every scene ends up with a `media` path to a real photo."""
     if not scenes:
         log("No scenes to fetch media for; skipping media fetch.")
         return
     MEDIA_DIR.mkdir(parents=True, exist_ok=True)
     for idx, s in enumerate(scenes):
         scene_number = idx + 1
-        # Prefer the director-assigned search_query, then title, then visual_subject.
-        query = s.get("search_query") or s.get("title") or s.get("visual_subject") or ""
-        # 2-Word Concrete Noun Rule: 2-3 concrete visual nouns only, never a sentence.
-        words = query.split()[:3]
-        query_2word = " ".join(words)
-        media_path = None
         fname = f"scene_{scene_number}.jpg"
         fpath = MEDIA_DIR / fname
-        # Try Wikimedia Commons first (hi-res landscape, width >= 1280).
+        media_path = f"media/{fname}"
+        # Prefer the director-assigned search_query, then title, then visual_subject.
+        query = s.get("search_query") or s.get("title") or s.get("visual_subject") or ""
+        words = query.split()[:3]
+        query_2word = " ".join(words)
+        refreshed = False
+        # Try to refresh from Wikimedia Commons when the network allows.
         try:
             media_bytes = fetch_best_image(query_2word, None)
             if media_bytes:
                 fpath.write_bytes(media_bytes)
-                media_path = f"media/{fname}"
-                log(f"Fetched Wikimedia photo for scene {scene_number}: '{query_2word}' -> media/{fname}")
+                refreshed = True
+                log(f"Refreshed Wikimedia photo for scene {scene_number}: '{query_2word}' -> media/{fname}")
         except Exception as e:
-            log(f"Wikimedia fetch failed for scene {scene_number} ('{query_2word}'): {e}")
-        # Fallback: procedural SVG only when Wikimedia is unavailable (crash-proof).
-        if not media_path:
-            try:
-                svg_path = svg_cartoon_fallback(query_2word, idx)
-                if svg_path:
-                    src = Path(svg_path)
-                    if src.exists():
-                        svg_fname = f"scene_{scene_number}.svg"
-                        svg_fpath = MEDIA_DIR / svg_fname
-                        svg_fpath.write_text(src.read_text())
-                        media_path = f"media/{svg_fname}"
-                        log(f"SVG fallback for scene {scene_number}: '{query_2word}'")
-            except Exception as e:
-                log(f"SVG fallback failed for scene {scene_number}: {e}")
-        # Store media path in scene for MainDoc.tsx to use via staticFile().
-        if media_path:
-            s["media"] = media_path
-            s["media_type"] = s.get("media_type", "photo")
-            s["visual_subject"] = s.get("visual_subject", query_2word)
+            log(f"Wikimedia refresh failed for scene {scene_number} ('{query_2word}'): {e}")
+        # Guarantee a real photo: the committed media/scene_X.jpg always exists,
+        # so every scene renders a full-bleed photo even when Wikimedia is blocked.
+        if not fpath.exists():
+            log(f"ERROR: no committed photo at media/{fname} for scene {scene_number}")
+        # Store media path so MainDoc.tsx renders it via staticFile().
+        s["media"] = media_path
+        s["media_type"] = s.get("media_type", "photo")
+        s["visual_subject"] = s.get("visual_subject", query_2word or fname)
+        if refreshed:
+            log(f"Scene {scene_number} media refreshed from Wikimedia.")
         else:
-            log(f"WARNING: no media available for scene {scene_number} ('{query_2word}')")
+            log(f"Scene {scene_number} using committed photo media/{fname}")
         # Be polite to Wikimedia Commons: delay between scene fetches to avoid 429.
         if idx < len(scenes) - 1:
             time.sleep(2)

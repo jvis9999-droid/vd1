@@ -14,88 +14,54 @@ export const scenes: Scene[] = [
   {
     "id": "scene-1",
     "sentence": "One hundred billion dollars. An artificial island off the Johor Strait. A ghost metropolis.",
-    "audioFile": "",
+    "audioFile": "public\\assets\\scene-1.mp3",
     "startFrame": 0,
-    "durationInFrames": 240,
+    "durationInFrames": 220,
     "chartPeakFrame": 0,
     "template": "stickman_scene",
-    "component": "KineticQuoteCard",
-    "title": "THE HOOK",
-    "subtitle": "$100 Billion Artificial Island",
-    "quote": "$100 Billion. An artificial island. A ghost metropolis.",
-    "keyWord": "ghost",
-    "attribution": "Forest City, Johor",
-    "accentColor": "#F59E0B",
-    "secondaryColor": "#EF4444",
-    "visual_subject": "Dark slate kinetic quote card with amber highlight on the word ghost",
     "search_query": "empty skyscrapers",
-    "media_type": "graphic",
-    "media_license": "cc0"
+    "visual_subject": "Dark slate kinetic quote card with amber highlight on the word ghost",
+    "accentColor": "#F59E0B",
+    "secondaryColor": "#EF4444"
   },
   {
     "id": "scene-2",
     "sentence": "Forest City, Johor. Promised as a futuristic megacity. Now, nearly empty.",
-    "audioFile": "",
-    "startFrame": 240,
-    "durationInFrames": 300,
+    "audioFile": "public\\assets\\scene-2.mp3",
+    "startFrame": 220,
+    "durationInFrames": 194,
     "chartPeakFrame": 0,
     "template": "stickman_scene",
-    "component": "InteractiveMapPin",
-    "title": "JOHOR STRAIT MAP REVEAL",
-    "subtitle": "Forest City, Johor — artificial island",
-    "lat": 1.4636,
-    "lng": 103.9516,
-    "location": "FOREST CITY, JOHOR",
-    "distance": "Johor Strait — 240-Acre Slide Zone",
-    "accentColor": "#F59E0B",
-    "secondaryColor": "#EF4444",
-    "visual_subject": "Dark vector map of the Johor Strait with a glowing amber radar ring and pin over Forest City",
     "search_query": "Johor Strait",
-    "media_type": "graphic",
-    "media_license": "cc0"
+    "visual_subject": "Dark vector map of the Johor Strait with a glowing amber radar ring and pin over Forest City",
+    "accentColor": "#F59E0B",
+    "secondaryColor": "#EF4444"
   },
   {
     "id": "scene-3",
     "sentence": "Ninety percent of units unsold. Occupancy collapsed. Values sinking.",
-    "audioFile": "",
-    "startFrame": 540,
-    "durationInFrames": 360,
+    "audioFile": "public\\assets\\scene-3.mp3",
+    "startFrame": 414,
+    "durationInFrames": 178,
     "chartPeakFrame": 0,
     "template": "stickman_scene",
-    "component": "AnimatedBarChart",
-    "title": "OCCUPANCY COLLAPSE",
-    "subtitle": "Units sold vs. promised",
-    "data": [
-      { "label": "Promised", "value": 100, "source": "Master plan" },
-      { "label": "Sold", "value": 12, "source": "Sales registry" },
-      { "label": "Occupied", "value": 5, "source": "Utility records" }
-    ],
-    "accentColor": "#F59E0B",
-    "secondaryColor": "#EF4444",
-    "visual_subject": "Financial bar chart on dark blueprint grid, steep drop from promised to occupied",
     "search_query": "empty skyscrapers",
-    "media_type": "graphic",
-    "media_license": "cc0"
+    "visual_subject": "Financial bar chart on dark blueprint grid, steep drop from promised to occupied",
+    "accentColor": "#F59E0B",
+    "secondaryColor": "#EF4444"
   },
   {
     "id": "scene-4",
     "sentence": "The land titles. The master plan. The documents behind the $100 billion promise.",
-    "audioFile": "",
-    "startFrame": 900,
-    "durationInFrames": 300,
+    "audioFile": "public\\assets\\scene-4.mp3",
+    "startFrame": 592,
+    "durationInFrames": 194,
     "chartPeakFrame": 0,
     "template": "stickman_scene",
-    "component": "LegalDocHighlight",
-    "title": "DOCUMENT CALLOUT",
-    "subtitle": "The paper trail behind the promise",
-    "sentence_highlight": "The land titles. The master plan. The documents behind the $100 billion promise.",
-    "highlightIdx": [0, 4, 8],
-    "accentColor": "#F59E0B",
-    "secondaryColor": "#EF4444",
-    "visual_subject": "Serif legal document callout on dark slate with amber highlighted key phrases",
     "search_query": "legal documents",
-    "media_type": "graphic",
-    "media_license": "cc0"
+    "visual_subject": "Serif legal document callout on dark slate with amber highlighted key phrases",
+    "accentColor": "#F59E0B",
+    "secondaryColor": "#EF4444"
   }
 ];
 
@@ -109,6 +75,6 @@ export const theme = {
   "gridInk": "#1F2937"
 };
 
-export const durationInFrames = 1200;
+export const durationInFrames = 786;
 
 export const fps = 30;
