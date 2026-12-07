@@ -4,7 +4,6 @@ import {
   Img,
   interpolate,
   useCurrentFrame,
-  useVideoConfig,
 } from "remotion";
 import { TransitionSeries } from "@remotion/transitions";
 import { fade } from "@remotion/transitions/fade";
@@ -69,8 +68,6 @@ const BottomCaption = (props: { text?: string }) => {
 };
 
 export const MainDoc = () => {
-  const { width } = useVideoConfig();
-
   // Guard against empty scenes array.
   if (!scenes || scenes.length === 0) return null;
 
@@ -82,8 +79,6 @@ export const MainDoc = () => {
         backgroundColor: BACKGROUND,
         width: 1920,
         height: 1080,
-        transform: `scale(${width / 1920})`,
-        transformOrigin: "top left",
       }}
     >
       {/* Narration is muxed into the rendered MP3 via FFmpeg in the cloud pipeline
