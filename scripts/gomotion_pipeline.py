@@ -313,17 +313,25 @@ def fetch_media_for_scene(scene, index, want_video, previous_media_id=None):
             best_score = score
             best = cand
 
-    if best and best_score >= 10:
+    if best:
         best.pop("_query", None)
         log(f"Scene {index}: selected media score={best_score:.1f} query='{best.get('_query','')}'")
         return best
 
-    # Top candidate below threshold or no results: retry with broader queries
-    # already attempted above; if still nothing, fall back to local archive.
+    # Top candidate below threshold or no results: broader queries already
+    # attempted above; fall back to local archive, then to a generic photo
+    # provider query so the scene never goes blank.
     local = local_asset(scene, index, query)
     if local:
         log(f"Scene {index}: local archive fallback for '{query}'")
         return local
+
+    # Last-resort generic photo from providers (landscape, strict license).
+    for candidate in query_candidates(scene, query)[:2]:
+        asset = try_providers(candidate)
+        if asset:
+            log(f"Scene {index}: generic photo fallback '{candidate}'")
+            return asset
 
     return None
 
