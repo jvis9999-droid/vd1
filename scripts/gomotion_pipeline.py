@@ -67,27 +67,49 @@ def log(message):
     print(f"[gomotion] {message}", flush=True)
 
 
+def _temp_download_path():
+    """Return a temp file path that exists on both Linux and Windows."""
+    import tempfile
+    fd, path = tempfile.mkstemp(suffix="_dl", prefix="rb_")
+    os.close(fd)
+    return path
+
+
 def request_bytes(url, headers=None, timeout=90, retries=3):
     merged = {"User-Agent": USER_AGENT, **(headers or {})}
     last_error = None
-    for attempt in range(retries):
+    dl_path = _temp_download_path()
+    try:
+        for attempt in range(retries):
+            try:
+                # Use curl with --max-time for robust downloads that don't hang
+                # indefinitely on slow/stale CDN connections (e.g. Pixabay CDN).
+                cmd = ["curl", "-fsSL", "--max-time", str(timeout), "-o", dl_path]
+                for hkey, hval in merged.items():
+                    cmd.extend(["-H", f"{hkey}: {hval}"])
+                cmd.append(url)
+                result = subprocess.run(cmd, capture_output=True, timeout=timeout + 5)
+                if result.returncode != 0:
+                    stderr = result.stderr.decode()[:200]
+                    # HTTP 429 (curl exit 22) — retry with longer backoff.
+                    if result.returncode == 22 and "429" in stderr and attempt < retries - 1:
+                        wait = 3 * (attempt + 1)
+                        log(f"HTTP 429 on {url[:80]}, retrying in {wait}s")
+                        time.sleep(wait)
+                        continue
+                    raise RuntimeError(f"curl failed (exit {result.returncode}): {stderr}")
+                with open(dl_path, "rb") as f:
+                    return f.read(), "application/octet-stream"
+            except Exception as exc:
+                last_error = exc
+                if attempt < retries - 1:
+                    time.sleep(1.5 * (attempt + 1))
+        raise RuntimeError(f"Download failed: {last_error}")
+    finally:
         try:
-            # Use curl with --max-time for robust downloads that don't hang
-            # indefinitely on slow/stale CDN connections (e.g. Pixabay CDN).
-            cmd = ["curl", "-fsSL", "--max-time", str(timeout), "-o", "/tmp/rb_download"]
-            for hkey, hval in merged.items():
-                cmd.extend(["-H", f"{hkey}: {hval}"])
-            cmd.append(url)
-            result = subprocess.run(cmd, capture_output=True, timeout=timeout + 5)
-            if result.returncode != 0:
-                raise RuntimeError(f"curl failed (exit {result.returncode}): {result.stderr.decode()[:200]}")
-            with open("/tmp/rb_download", "rb") as f:
-                return f.read(), "application/octet-stream"
-        except Exception as exc:
-            last_error = exc
-            if attempt < retries - 1:
-                time.sleep(1.5 * (attempt + 1))
-    raise RuntimeError(f"Download failed: {last_error}")
+            os.unlink(dl_path)
+        except OSError:
+            pass
 
 
 def request_json(url, params=None, headers=None):
@@ -244,8 +266,9 @@ def fetch_media_for_scene(scene, index, want_video, previous_media_id=None):
       4) Zero-key Wikimedia video fallback.
       5) Archive.org video fallback.
 
-    Retries with cleaner/broader keywords if the top candidate scores below
-    threshold (score < 10) or no results at all.
+    Retries with cleaner/broader topic + location keywords if no results or the
+    top candidate is off-topic. Falls back to Wikimedia Commons or local
+    project/assets/ so the scene never goes blank.
     """
     query = short_query(scene)
     scene_kw = scene_keywords(scene)
@@ -258,30 +281,33 @@ def fetch_media_for_scene(scene, index, want_video, previous_media_id=None):
             return wikimedia_video_asset(q, index)
         return wikimedia_asset(q, index, landmark=landmark)
 
-    def try_providers(q):
+    def try_providers(q, prefer_video):
         for provider in (pexels_asset, pixabay_asset):
-            asset = provider(q, index, want_video)
+            asset = provider(q, index, prefer_video)
             if asset:
                 return asset
         return None
 
-    # Build candidate list across query variants.
+    # Query variants: original first, then shorter/broader topic + location combos.
     query_variants = [query] + shorten_query_for_retry(query)
     seen_queries = set()
+
     for q in query_variants:
         qkey = q.lower()
         if qkey in seen_queries:
             continue
         seen_queries.add(qkey)
 
-        # Wikimedia first (no API key needed).
+        # Wikimedia Commons (zero-key). Add a small delay between calls to
+        # avoid rate limiting.
         asset = try_wikimedia(q, is_video_search=want_video)
         if asset:
             asset["_query"] = q
             all_candidates.append(asset)
+        time.sleep(0.6)
 
         # Providers (Pexels/Pixabay) when keys configured.
-        asset = try_providers(q)
+        asset = try_providers(q, want_video)
         if asset:
             asset["_query"] = q
             all_candidates.append(asset)
@@ -292,6 +318,7 @@ def fetch_media_for_scene(scene, index, want_video, previous_media_id=None):
             if asset:
                 asset["_query"] = q
                 all_candidates.append(asset)
+            time.sleep(0.6)
             if not asset:
                 asset = archive_org_video_asset(q, index)
                 if asset:
@@ -302,11 +329,9 @@ def fetch_media_for_scene(scene, index, want_video, previous_media_id=None):
     best = None
     best_score = float("-inf")
     for cand in all_candidates:
-        # Apply strict license + watermark filters.
         source = str(cand.get("media_source", ""))
         if "WATERMARKED" in source or is_watermarked_domain(cand.get("media", "")):
             continue
-        # license_allowed is applied inside each provider; double-check here.
         score = candidate_score(cand, scene_kw, want_video=want_video,
                                 previous_media=previous_media_id)
         if score > best_score:
@@ -318,17 +343,16 @@ def fetch_media_for_scene(scene, index, want_video, previous_media_id=None):
         log(f"Scene {index}: selected media score={best_score:.1f} query='{best.get('_query','')}'")
         return best
 
-    # Top candidate below threshold or no results: broader queries already
-    # attempted above; fall back to local archive, then to a generic photo
-    # provider query so the scene never goes blank.
+    # No candidate scored: fall back to local archive, then generic photo.
     local = local_asset(scene, index, query)
     if local:
         log(f"Scene {index}: local archive fallback for '{query}'")
         return local
 
-    # Last-resort generic photo from providers (landscape, strict license).
+    # Last-resort generic photo from providers (prefer photo even for video
+    # scenes so the scene never goes blank).
     for candidate in query_candidates(scene, query)[:2]:
-        asset = try_providers(candidate)
+        asset = try_providers(candidate, prefer_video=False)
         if asset:
             log(f"Scene {index}: generic photo fallback '{candidate}'")
             return asset
