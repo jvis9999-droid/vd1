@@ -260,11 +260,10 @@ def fetch_media_for_scene(scene, index, want_video, previous_media_id=None):
     Fetch media for a single scene with deterministic scoring + query fallback.
 
     Order:
-      1) Local project/assets/ (exact scene id or keyword match).
-      2) Wikimedia Commons (zero-key, strict license whitelist).
-      3) Pexels / Pixabay (when keys configured).
-      4) Zero-key Wikimedia video fallback.
-      5) Archive.org video fallback.
+      1) Pexels / Pixabay (when keys configured) — primary source.
+      2) Wikimedia Commons (zero-key, strict license whitelist) — one attempt only.
+      3) Zero-key Wikimedia video fallback / Archive.org video fallback.
+      4) Local project/assets/ — final fallback so the scene never goes blank.
 
     Retries with cleaner/broader topic + location keywords if no results or the
     top candidate is off-topic. Falls back to Wikimedia Commons or local
@@ -289,44 +288,43 @@ def fetch_media_for_scene(scene, index, want_video, previous_media_id=None):
         return None
 
     # Query variants: original first, then shorter/broader topic + location combos.
-    # Limit Wikimedia to 2 variants to avoid rate limiting.
     query_variants = [query] + shorten_query_for_retry(query)
     seen_queries = set()
-    wm_attempts = 0
 
+    # 1) Providers (Pexels/Pixabay) — try all query variants (no rate-limit
+    #    concerns). This is the primary media source.
     for q in query_variants:
         qkey = q.lower()
         if qkey in seen_queries:
             continue
         seen_queries.add(qkey)
-
-        # Wikimedia Commons (zero-key) — only 2 attempts to avoid rate limits.
-        if wm_attempts < 2:
-            asset = try_wikimedia(q, is_video_search=want_video)
-            if asset:
-                asset["_query"] = q
-                all_candidates.append(asset)
-            wm_attempts += 1
-            time.sleep(1.5)
-
-        # Providers (Pexels/Pixabay) when keys configured — try all variants.
         asset = try_providers(q, want_video)
         if asset:
             asset["_query"] = q
             all_candidates.append(asset)
 
-        # Zero-key video fallbacks for video scenes.
-        if want_video:
-            asset = wikimedia_video_asset(q, index)
+    # 2) Wikimedia Commons — one attempt only with the original query, to avoid
+    #    rate limiting. Add delay before and after.
+    time.sleep(1.5)
+    asset = try_wikimedia(query, is_video_search=want_video)
+    if asset:
+        asset["_query"] = query
+        all_candidates.append(asset)
+    time.sleep(1.5)
+
+    # 3) Zero-key video fallbacks for video scenes (Wikimedia video, Archive.org).
+    if want_video:
+        time.sleep(1.5)
+        asset = wikimedia_video_asset(query, index)
+        if asset:
+            asset["_query"] = query
+            all_candidates.append(asset)
+        time.sleep(1.5)
+        if not any(c.get("is_video") for c in all_candidates):
+            asset = archive_org_video_asset(query, index)
             if asset:
-                asset["_query"] = q
+                asset["_query"] = query
                 all_candidates.append(asset)
-            time.sleep(1.5)
-            if not asset:
-                asset = archive_org_video_asset(q, index)
-                if asset:
-                    asset["_query"] = q
-                    all_candidates.append(asset)
 
     # Score and rank candidates.
     best = None
