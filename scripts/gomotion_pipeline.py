@@ -75,7 +75,7 @@ def _temp_download_path():
     return path
 
 
-def request_bytes(url, headers=None, timeout=90, retries=3):
+def request_bytes(url, headers=None, timeout=90, retries=5):
     merged = {"User-Agent": USER_AGENT, **(headers or {})}
     last_error = None
     dl_path = _temp_download_path()
@@ -91,9 +91,9 @@ def request_bytes(url, headers=None, timeout=90, retries=3):
                 result = subprocess.run(cmd, capture_output=True, timeout=timeout + 5)
                 if result.returncode != 0:
                     stderr = result.stderr.decode()[:200]
-                    # HTTP 429 (curl exit 22) — retry with longer backoff.
+                    # HTTP 429 (curl exit 22) — retry with exponential backoff.
                     if result.returncode == 22 and "429" in stderr and attempt < retries - 1:
-                        wait = 3 * (attempt + 1)
+                        wait = 5 * (attempt + 1)
                         log(f"HTTP 429 on {url[:80]}, retrying in {wait}s")
                         time.sleep(wait)
                         continue
@@ -103,7 +103,7 @@ def request_bytes(url, headers=None, timeout=90, retries=3):
             except Exception as exc:
                 last_error = exc
                 if attempt < retries - 1:
-                    time.sleep(1.5 * (attempt + 1))
+                    time.sleep(2 * (attempt + 1))
         raise RuntimeError(f"Download failed: {last_error}")
     finally:
         try:
@@ -140,17 +140,17 @@ OFFTOPIC_TERMS = (
     "space", "astronaut", "nasa", "mars", "moon", "galaxy", "rocket", "satellite",
     "unicorn", "dragon", "fantasy", "cartoon", "anime",
 )
-LOCATION_KEYWORDS = (
+LOCATION_KEYWORDS = frozenset({
     "johor", "malaysia", "singapore", "forest city", "causeway", "strait",
     "tanjung kupang", "iskandar puteri",
-)
-SCENE_KEYWORDS = (
+})
+SCENE_KEYWORDS = frozenset({
     "construction", "reclamation", "crane", "skyline", "city", "urban", "office",
     "apartment", "building", "coast", "coastal", "mangrove", "fishing", "ocean",
     "water", "harbor", "harbour", "port", "dock", "ship", "boat", "financial",
     "district", "street", "road", "bridge", "traffic", "residential", "house",
     "home", "school", "hospital", "mall", "shopping", "airport", "seaport",
-)
+})
 
 
 def scene_keywords(scene):
@@ -289,8 +289,10 @@ def fetch_media_for_scene(scene, index, want_video, previous_media_id=None):
         return None
 
     # Query variants: original first, then shorter/broader topic + location combos.
+    # Limit Wikimedia to 2 variants to avoid rate limiting.
     query_variants = [query] + shorten_query_for_retry(query)
     seen_queries = set()
+    wm_attempts = 0
 
     for q in query_variants:
         qkey = q.lower()
@@ -298,15 +300,16 @@ def fetch_media_for_scene(scene, index, want_video, previous_media_id=None):
             continue
         seen_queries.add(qkey)
 
-        # Wikimedia Commons (zero-key). Add a small delay between calls to
-        # avoid rate limiting.
-        asset = try_wikimedia(q, is_video_search=want_video)
-        if asset:
-            asset["_query"] = q
-            all_candidates.append(asset)
-        time.sleep(0.6)
+        # Wikimedia Commons (zero-key) — only 2 attempts to avoid rate limits.
+        if wm_attempts < 2:
+            asset = try_wikimedia(q, is_video_search=want_video)
+            if asset:
+                asset["_query"] = q
+                all_candidates.append(asset)
+            wm_attempts += 1
+            time.sleep(1.5)
 
-        # Providers (Pexels/Pixabay) when keys configured.
+        # Providers (Pexels/Pixabay) when keys configured — try all variants.
         asset = try_providers(q, want_video)
         if asset:
             asset["_query"] = q
@@ -318,7 +321,7 @@ def fetch_media_for_scene(scene, index, want_video, previous_media_id=None):
             if asset:
                 asset["_query"] = q
                 all_candidates.append(asset)
-            time.sleep(0.6)
+            time.sleep(1.5)
             if not asset:
                 asset = archive_org_video_asset(q, index)
                 if asset:
