@@ -35,10 +35,20 @@ GoMotion engine (`remotion-template/src/`) — frozen during production except t
 - Thumbnail: cloud-rendered `1280x720` `THUMBNAIL.png` (`BREAKING [LOCATION]` badge, 2-line headline).
 - Audio: `edge-tts` + `-24 dB` dark ambient + `-18 dB` transition SFX mix.
 
-## Monetization-Safe Media & Video Quota (mandatory for every fetch)
+## Monetization-Safe Media, Camera-Literal Queries & Video Quota (mandatory for every fetch)
 - License filter: only Pexels API, Pixabay API, or Wikimedia Commons where license is `Public domain`, `CC0`, `CC-BY-3.0`, or `CC-BY-4.0`. Reject `CC-BY-SA`, `NC`, `ND`, `All Rights Reserved`, and watermarked stock domains.
-- 2-Word Concrete Noun Search Rule: never pass full sentences to stock APIs; always 2–3 concrete visual nouns (e.g., `"coastal cliff waves"`).
-- Video Quota (45%+ .mp4): every `"type": "broll"` scene MUST download an actual `.mp4` video from Pexels Video or Pixabay Video.
+- Attribution: every selected asset must record license + author + source URL; `scripts/cloud_pipeline.py` writes `ATTRIBUTION.txt` (repo root and `out/`) and the cloud run publishes it as an artifact.
+- **Camera-literal query rule:** every `media_query` in `project/manifest.json` must name a concrete, filmable subject/location (`"kuala lumpur government building"`, `"modern waterfront apartment towers"`, `"johor coastline aerial"`), never an abstract concept (`"policy uncertainty"`, `"market sentiment"`, `"business-model flaw"`). 2–3 concrete nouns only; never full sentences.
+- Optional per-scene `fallback_queries` (ordered list of cleaner visual terms). The pipeline also auto-generates camera-literal fallbacks when the primary query is abstract or scores poorly.
+- Multi-candidate scoring (`fetch_media_smart` in `scripts/cloud_pipeline.py`): top 6 candidates per query from all three providers, scored **before** download.
+  - Landscape only (`width > height`) for the 16:9 canvas — portrait/vertical assets are rejected.
+  - Subject matching against narration, `visual_subject`, `location`/`region` and query terms; series locations (Johor / Malaysia / Singapore / Forest City / Causeway) boosted.
+  - Hard rejects: space/NASA/astronaut/Mars, moon-landing/rocket-launch, anime/cartoon, unrelated national flags, watermarked domains.
+  - Penalties for abstract/stock-loop filler (`abstract`, `particles`, `bokeh`, `gradient`, `confetti`, wireframe/neon), low resolution, unknown dimensions.
+  - Duplicate guard: an asset id, download URL or long title can never repeat within one video; the previous-scene clip is always excluded.
+  - Below-threshold scores trigger `fallback_queries` + auto-generated simpler terms; the closest match is used only as a logged last resort so no scene goes blank.
+- Video Quota (45%+ .mp4): every `"type": "broll"` scene MUST download an actual `.mp4`/`.webm` video from Pexels/Pixabay/Wikimedia Video, transcoded to H.264 30fps with a `_poster.jpg`.
+- Thumbnail safeguard: `thumbnail.image` must resolve to an existing still (`.jpg/.jpeg/.png/.webp`) — never a video path (Remotion `<Img>` cannot load `.mp4`).
 
 ## AUDIO SWITCHER (3-mode) — `scripts/build_audio.py`
 Set `"audio_engine"` in `project/manifest.json`:
@@ -97,14 +107,14 @@ This keeps the entire trigger → watch → download → delete loop inside Open
 - Save a complete `project/manifest_template.json` demonstrating all 7 archetypes (including `beacon` and `route` maps + `ActorNodeBoard`).
 - Future episodes ONLY edit `project/manifest.json`; `remotion-template/` is the frozen engine.
 
-## Self-Audit Loop on qa_grid.jpg (self-correcting QA)
-After every 360p render finishes and `qa_grid.jpg` is downloaded into `./out/`, automatically:
-1. Inspect `qa_grid.jpg` using vision (open it in the Review pane and examine each scene panel).
-2. Identify any scene panel that looks off-topic, mismatched, or visually weak (e.g., space/astronauts for coastal reclamation, unrelated landmarks, blank/black frames, portrait video in a 16:9 scene, repeated clip across consecutive scenes).
-3. Update only those `media_query` entries in `project/manifest.json` with cleaner/broader 2–3 word concrete noun keywords (topic + location).
-4. Re-run `prepare` (`python scripts/cloud_pipeline.py prepare`) to regenerate media, then re-trigger `render.yml` at 360p.
-5. Download the new `qa_grid.jpg` and verify again before finishing.
-Loop up to 3 times. If all panels pass, proceed.
+## Self-Audit Loop on qa_grid.jpg (mandatory, self-correcting QA)
+After **every** 360p render finishes and `qa_grid.jpg` is downloaded into `./out/`, automatically:
+1. Inspect the whole `qa_grid.jpg` using vision (open it in the Review pane) and audit **every panel** — not a sample — against its scene narration.
+2. Identify any scene panel that looks off-topic, mismatched, or visually weak (e.g., space/astronauts for coastal reclamation, unrelated landmarks or statues, wrong-city skylines, abstract/stock-loop filler, blank/black frames, portrait video in a 16:9 scene, repeated clip across scenes).
+3. Update only those scenes in `project/manifest.json`: replace the `media_query` with cleaner camera-literal 2–3 noun terms (topic + location) and/or add a `fallback_queries` list of alternatives.
+4. Re-trigger the 360p draft (the cloud `prepare` step re-fetches media through multi-candidate scoring), then download and re-inspect the new `qa_grid.jpg`.
+5. Loop up to 3 times. **Never promote a beat to 1080p until the 360p `qa_grid.jpg` passes** (no off-topic, repetitive or blank panels).
+6. Only then is `final` / `render 1080p` allowed.
 
 ## Zero-App-Switching Commands (OpenCode)
 - `approve` (draft): compress `project/manifest.json` → `gh workflow run render.yml -f manifest_gz_b64="$(gzip -c project/manifest.json | base64 -w0)" -f quality=360p`, then block on `gh run watch <run_id> --exit-status`, then download `DRAFT_360p` + `qa_grid` to `./out/` and delete the remote artifact via `gh api`. Then run the self-audit loop on `qa_grid.jpg`.

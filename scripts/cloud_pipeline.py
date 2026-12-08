@@ -21,10 +21,17 @@ import urllib.request
 from pathlib import Path
 
 from gomotion_pipeline import (
+    MOVING_VIDEO_TERMS,
     apply_editorial_rules,
-    fetch_gomotion_media,
+    is_watermarked_domain,
+    license_allowed,
+    local_asset,
     mix_soundtrack,
     report_editorial_metrics,
+    transcode_video,
+    video_path,
+    wikimedia_blocked,
+    write_poster,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -232,16 +239,18 @@ def wav_duration(wav_path):
     return float(out)
 
 
-def http_get_json(url, params=None, timeout=60, retries=3):
+def http_get_json(url, params=None, timeout=60, retries=3, headers=None):
     """GET JSON with retry-with-backoff on HTTP 429 (Wikimedia rate limiting)."""
     query = urllib.parse.urlencode(params or {})
     full = f"{url}?{query}" if params else url
-    headers = {
+    request_headers = {
         "User-Agent": "SinkingAssetsRenderEngine/1.0 (https://github.com/jvis9999-droid/vd1; contact: vidrush@local)"
     }
+    if headers:
+        request_headers.update(headers)
     last_err = None
     for attempt in range(retries):
-        req = urllib.request.Request(full, headers=headers)
+        req = urllib.request.Request(full, headers=request_headers)
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
@@ -325,6 +334,678 @@ def save_reference_image(image_bytes, idx):
     fpath = BUILD_IMG_DIR / fname
     fpath.write_bytes(image_bytes)
     return str(fpath.relative_to(ROOT))
+
+
+# ---------------------------------------------------------------------------
+# Smart multi-candidate media selection (v2)
+#
+# For every real-media scene this gathers the top candidates from all three
+# monetization-safe providers, scores them before downloading, and only then
+# fetches the winner. Guards:
+#   * landscape-only (width > height) for the 16:9 canvas,
+#   * narration/location keyword matching + hard rejection of off-topic subjects,
+#   * rejection of abstract/stock-loop filler for concrete documentary beats,
+#   * duplicate tracking (asset id, download URL, long title) per video,
+#   * optional per-scene "fallback_queries" in project/manifest.json plus
+#     auto-generated camera-literal fallbacks when the primary query is weak,
+#   * attribution metadata (license, author, page URL) for ATTRIBUTION.txt.
+# ---------------------------------------------------------------------------
+
+CANDIDATES_PER_QUERY = 6
+MIN_MEDIA_SCORE = 18.0
+STRONG_MEDIA_SCORE = 42.0
+MAX_QUERY_ATTEMPTS = 4
+MAX_DOWNLOAD_BYTES = 120 * 1024 * 1024
+
+MEDIA_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/120.0 Safari/537.36 SinkingAssetsMedia/2.0"
+)
+MEDIA_ACCEPT_HEADERS = {"Accept": "application/json, text/plain, */*"}
+
+HARD_OFFTOPIC_TOKENS = {
+    "space", "astronaut", "astronauts", "nasa", "mars", "galaxy", "rocket",
+    "rockets", "satellite", "satellites", "unicorn", "dragon", "anime",
+    "cartoon", "cosmos", "spaceship",
+}
+HARD_OFFTOPIC_PHRASES = (
+    "moon landing", "rocket launch", "outer space", "video game", "sci-fi",
+)
+ABSTRACT_MEDIA_TOKENS = {
+    "abstract", "particles", "bokeh", "gradient", "smoke", "confetti",
+    "glitter", "wireframe", "hologram", "neon", "loop", "texture", "blur",
+}
+UNRELATED_FLAGS = (
+    "american flag", "united states flag", "usa flag", "china flag",
+    "chinese flag", "japanese flag", "indian flag", "british flag",
+    "australian flag", "canadian flag", "german flag", "french flag",
+    "brazilian flag", "russian flag",
+)
+SERIES_LOCATION_TOKENS = {
+    "johor", "malaysia", "malaysian", "singapore", "singaporean", "forest",
+    "city", "causeway", "strait", "kupang", "iskandar", "puteri", "asia",
+    "asian", "china", "chinese", "garden", "country", "reclamation",
+}
+ABSTRACT_QUERY_TERMS = {
+    "uncertainty", "policy", "demand", "sentiment", "risk", "collapse",
+    "strategy", "corruption", "ownership", "capital", "economy", "market",
+    "crisis", "bubble", "narrative", "trust", "flaw", "problem", "proof",
+    "exposure", "reality", "future", "legacy", "model", "business",
+}
+STOPWORD_SET = {
+    "the", "and", "of", "in", "at", "to", "a", "an", "for", "with", "on",
+    "by", "from", "that", "this", "has", "have", "been", "were", "was", "are",
+    "is", "it", "as", "or", "into", "over", "under", "its", "their", "his",
+    "her", "they", "them", "than", "then", "but", "not", "no", "yes", "will",
+    "would", "can", "could", "should", "about", "after", "before", "more",
+}
+IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp")
+VIDEO_SUFFIXES = (".mp4", ".webm", ".ogg", ".ogv", ".mov")
+
+
+def media_tokens(*values):
+    text = " ".join(str(value) for value in values if value)
+    return {
+        token for token in re.findall(r"[a-z0-9]+", text.lower())
+        if len(token) > 2 and token not in STOPWORD_SET
+    }
+
+
+def scene_visual_tokens(scene):
+    return media_tokens(
+        scene.get("sentence", ""), scene.get("narration", ""),
+        scene.get("title", ""), scene.get("subtitle", ""),
+        scene.get("media_query", ""), scene.get("visual_subject", ""),
+        scene.get("location", ""), scene.get("region", ""),
+        scene.get("label", ""), scene.get("detail", ""),
+    )
+
+
+def normalize_query_text(value):
+    words = re.findall(r"[a-z0-9]+", str(value or "").lower())
+    words = [word for word in words if word not in STOPWORD_SET]
+    return " ".join(words[:3])
+
+
+def auto_fallback_queries(query):
+    """Cleaner camera-literal retries when the primary query is weak/abstract."""
+    text = str(query or "").lower()
+    if any(term in text for term in ("reclaim", "island", "coast", "shore", "beach", "mangrove", "strait")):
+        return ["coastal land reclamation", "island construction aerial", "shoreline reclamation"]
+    if any(term in text for term in ("construction", "crane", "build", "tower", "site")):
+        return ["construction site cranes", "high rise construction", "building site aerial"]
+    if any(term in text for term in ("office", "financial", "currency", "bank", "business")):
+        return ["financial district skyline", "modern office towers", "business district aerial"]
+    if any(term in text for term in ("apartment", "residential", "housing", "home", "condo")):
+        return ["waterfront apartment towers", "residential high rises", "empty apartment building"]
+    if any(term in text for term in ("government", "parliament", "ministry", "court", "legal")):
+        return ["government building exterior", "parliament building", "public institution building"]
+    if any(term in text for term in ("port", "ship", "dock", "harbor", "harbour", "sea")):
+        return ["cargo port aerial", "container ship harbor", "seaport docks"]
+    return ["city skyline aerial", "urban buildings", "city street traffic"]
+
+
+def derive_concrete_query(scene, tokens):
+    """Build a filmable query from the narration when media_query is abstract."""
+    subject = ""
+    if tokens & {"reclaim", "reclamation", "island", "islands"}:
+        subject = "land reclamation aerial"
+    elif tokens & {"construction", "crane", "cranes", "build", "building", "site"}:
+        subject = "construction site cranes"
+    elif tokens & {"apartment", "apartments", "residential", "condo", "condominium", "housing"}:
+        subject = "waterfront apartment towers"
+    elif tokens & {"office", "financial", "finance", "bank", "currency", "business"}:
+        subject = "financial district skyline"
+    elif tokens & {"government", "parliament", "ministry", "court", "legal", "policy"}:
+        subject = "government building exterior"
+    elif tokens & {"coast", "coastal", "shore", "beach", "mangrove", "strait", "ocean", "sea"}:
+        subject = "coastal shoreline aerial"
+    elif tokens & {"port", "harbor", "harbour", "dock", "ship", "seaport"}:
+        subject = "cargo port aerial"
+    elif tokens & {"skyline", "city", "urban", "street", "traffic"}:
+        subject = "city skyline aerial"
+    location = media_tokens(scene.get("location", ""), scene.get("region", ""))
+    coastal = tokens & {"reclaim", "reclamation", "island", "islands", "coast", "coastal", "shore"}
+    if subject and coastal and location & {"johor", "malaysia", "malaysian"}:
+        return "johor coastline aerial"
+    if subject and coastal and "singapore" in location:
+        return "singapore coastline aerial"
+    return subject
+
+
+def normalize_scene_queries(scenes):
+    """Force camera-literal media_query entries and normalize fallback_queries."""
+    for index, scene in enumerate(scenes, 1):
+        raw = str(scene.get("media_query") or scene.get("visual_subject") or "").strip()
+        query = normalize_query_text(raw) or "city skyline"
+        tokens = media_tokens(query)
+        abstract = not raw or bool(tokens & ABSTRACT_QUERY_TERMS) or len(tokens) < 2
+        if abstract:
+            narration_tokens = media_tokens(scene.get("sentence", ""), scene.get("title", ""))
+            derived = derive_concrete_query(scene, narration_tokens | tokens)
+            if derived:
+                query = derived
+            scene["media_query_original"] = raw
+            log(
+                f"Scene {index}: media_query '{raw or '(empty)'}' is not camera-literal; "
+                f"auto visual fallback -> '{query}'"
+            )
+        fallbacks = scene.get("fallback_queries") or []
+        if isinstance(fallbacks, str):
+            fallbacks = [fallbacks]
+        cleaned = []
+        for item in fallbacks:
+            candidate = normalize_query_text(item)
+            if candidate and candidate not in cleaned:
+                cleaned.append(candidate)
+        scene["fallback_queries"] = cleaned
+        if query:
+            scene["media_query"] = query
+    return scenes
+
+
+def scene_query_plan(scene):
+    """Primary media_query, explicit fallback_queries, then auto fallbacks."""
+    plan = []
+    values = [
+        scene.get("media_query"),
+        *(scene.get("fallback_queries") or []),
+        *auto_fallback_queries(scene.get("media_query")),
+    ]
+    for value in values:
+        query = normalize_query_text(value)
+        if query and query not in plan:
+            plan.append(query)
+    return plan or ["city skyline"]
+
+
+def http_get_bytes(url, timeout=180):
+    """Download raw media bytes with a browser UA and one retry."""
+    last_error = None
+    for _ in range(2):
+        request = urllib.request.Request(
+            url, headers={"User-Agent": MEDIA_UA, "Accept": "*/*"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return response.read(), response.headers.get("Content-Type", "")
+        except Exception as exc:  # noqa: BLE001 - network flake retry
+            last_error = exc
+            time.sleep(1.5)
+    raise RuntimeError(f"media download failed: {last_error}")
+
+
+def image_suffix(content_type, url):
+    mime = (content_type or "").lower()
+    if "png" in mime:
+        return ".png"
+    if "webp" in mime:
+        return ".webp"
+    suffix = Path(urllib.parse.urlparse(url).path).suffix.lower()
+    return suffix if suffix in IMAGE_SUFFIXES else ".jpg"
+
+
+def _candidate(provider, license_name, author, title, metadata,
+               width, height, is_video, asset_id, download_url, page_url):
+    return {
+        "media_source": f"{provider} / {license_name}" + (f" / {author}" if author else ""),
+        "provider": provider,
+        "license": license_name,
+        "author": author or "",
+        "title": title or "",
+        "metadata": metadata or "",
+        "width": int(width or 0),
+        "height": int(height or 0),
+        "is_video": bool(is_video),
+        "asset_id": asset_id,
+        "download_url": download_url,
+        "page_url": page_url or download_url,
+    }
+
+
+def pexels_candidates(query, want_video, limit=CANDIDATES_PER_QUERY):
+    key = os.environ.get("PEXELS_API_KEY")
+    if not key:
+        return []
+    headers = {"Authorization": key}
+    found = []
+    try:
+        if want_video:
+            data = http_get_json("https://api.pexels.com/videos/search", {
+                "query": query, "per_page": limit, "orientation": "landscape",
+                "size": "medium",
+            }, headers=headers)
+            for video in data.get("videos", []):
+                files = [
+                    file for file in video.get("video_files", [])
+                    if file.get("link")
+                    and int(file.get("width") or 0) > int(file.get("height") or 0)
+                    and int(file.get("width") or 0) <= 2560
+                ]
+                if not files:
+                    continue
+                chosen = max(files, key=lambda file: int(file.get("width") or 0))
+                author = (video.get("user") or {}).get("name", "")
+                found.append(_candidate(
+                    "PEXELS VIDEO", "Pexels License", author,
+                    "", f"pexels video {author} {query}",
+                    chosen.get("width"), chosen.get("height"), True,
+                    f"pexels_video_{video.get('id', '')}",
+                    chosen["link"], video.get("url", ""),
+                ))
+        else:
+            data = http_get_json("https://api.pexels.com/v1/search", {
+                "query": query, "per_page": limit, "orientation": "landscape",
+                "size": "large",
+            }, headers=headers)
+            for photo in data.get("photos", []):
+                url = (photo.get("src") or {}).get("large2x") or (photo.get("src") or {}).get("original")
+                if not url:
+                    continue
+                found.append(_candidate(
+                    "PEXELS", "Pexels License", photo.get("photographer", ""),
+                    photo.get("alt", ""), f"{photo.get('alt', '')} {query}",
+                    photo.get("width"), photo.get("height"), False,
+                    f"pexels_{photo.get('id', '')}", url, photo.get("url", ""),
+                ))
+    except Exception as exc:  # noqa: BLE001 - provider outage must not kill render
+        log(f"Pexels search '{query}' unavailable: {exc}")
+    return found
+
+
+def pixabay_candidates(query, want_video, limit=CANDIDATES_PER_QUERY):
+    key = (os.environ.get("PIXABAY_API_KEY", "") or "").strip().strip('"').strip("'")
+    if not key:
+        return []
+    found = []
+    try:
+        if want_video:
+            data = http_get_json("https://pixabay.com/api/videos/", {
+                "key": key, "q": query, "per_page": limit, "safesearch": "true",
+            })
+            for hit in data.get("hits", []):
+                variants = hit.get("videos") or {}
+                options = [
+                    value for value in variants.values()
+                    if isinstance(value, dict) and value.get("url")
+                    and int(value.get("width") or 0) > int(value.get("height") or 0)
+                ]
+                if not options:
+                    continue
+                chosen = max(options, key=lambda item: int(item.get("width") or 0))
+                found.append(_candidate(
+                    "PIXABAY VIDEO", "Pixabay License", hit.get("user", ""),
+                    "", f"{hit.get('tags', '')} {query}",
+                    chosen.get("width"), chosen.get("height"), True,
+                    f"pixabay_video_{hit.get('id', '')}",
+                    chosen["url"], hit.get("pageURL", ""),
+                ))
+        else:
+            data = http_get_json("https://pixabay.com/api/", {
+                "key": key, "q": query, "per_page": limit, "image_type": "photo",
+                "orientation": "horizontal", "safesearch": "true",
+            })
+            for hit in data.get("hits", []):
+                url = hit.get("largeImageURL") or hit.get("webformatURL")
+                if not url:
+                    continue
+                found.append(_candidate(
+                    "PIXABAY", "Pixabay License", hit.get("user", ""),
+                    hit.get("tags", ""), f"{hit.get('tags', '')} {query}",
+                    hit.get("imageWidth"), hit.get("imageHeight"), False,
+                    f"pixabay_{hit.get('id', '')}", url, hit.get("pageURL", ""),
+                ))
+    except Exception as exc:  # noqa: BLE001 - provider outage must not kill render
+        log(f"Pixabay search '{query}' unavailable: {exc}")
+    return found
+
+
+def wikimedia_candidates(query, want_video, limit=CANDIDATES_PER_QUERY):
+    """Top Commons candidates, strict license whitelist, landscape only."""
+    found = []
+    try:
+        search = f"{query} filetype:video" if want_video else query
+        results = http_get_json(WIKIMEDIA_API, {
+            "action": "query", "list": "search", "srsearch": search,
+            "srnamespace": 6, "srlimit": max(limit * 2, 10), "format": "json",
+        }).get("query", {}).get("search", [])
+        titles = [
+            result["title"] for result in results
+            if result.get("title") and not wikimedia_blocked(json.dumps(result, ensure_ascii=False))
+        ][:limit * 2]
+        if not titles:
+            return []
+        pages = http_get_json(WIKIMEDIA_API, {
+            "action": "query", "titles": "|".join(titles), "prop": "imageinfo",
+            "iiprop": "url|size|extmetadata", "iiurlwidth": 1600, "format": "json",
+        }).get("query", {}).get("pages", {}).values()
+        for page in pages:
+            title = page.get("title", "").removeprefix("File:")
+            for info in page.get("imageinfo", []):
+                url = info.get("thumburl") or info.get("url") or ""
+                lower = url.lower()
+                if want_video:
+                    if not lower.endswith(VIDEO_SUFFIXES):
+                        continue
+                    download_url = info.get("url") or url
+                    if int(info.get("size") or 0) > 60 * 1024 * 1024:
+                        continue
+                else:
+                    if not lower.endswith(IMAGE_SUFFIXES):
+                        continue
+                    download_url = url
+                width = int(info.get("width") or 0)
+                height = int(info.get("height") or 0)
+                if not width or not height or width <= height:
+                    continue
+                metadata = info.get("extmetadata", {}) or {}
+                if wikimedia_blocked(json.dumps({"title": page.get("title", ""), "metadata": metadata}, ensure_ascii=False)):
+                    continue
+                license_name = (metadata.get("LicenseShortName", {}) or {}).get("value", "")
+                if not license_allowed(license_name):
+                    continue
+                description = re.sub(
+                    r"<[^>]+>", " ",
+                    (metadata.get("ImageDescription", {}) or {}).get("value", ""),
+                )
+                author = re.sub(
+                    r"<[^>]+>", " ",
+                    (metadata.get("Artist", {}) or {}).get("value", ""),
+                ).strip()
+                categories = (metadata.get("Categories", {}) or {}).get("value", "")
+                found.append(_candidate(
+                    "WIKIMEDIA COMMONS", license_name.upper(), author[:80],
+                    title[:110], f"{title} {description} {categories} {query}",
+                    width, height, want_video,
+                    f"wikimedia_{title}", download_url,
+                    info.get("descriptionurl", ""),
+                ))
+                if len(found) >= limit:
+                    break
+            if len(found) >= limit:
+                break
+    except Exception as exc:  # noqa: BLE001 - provider outage must not kill render
+        log(f"Wikimedia search '{query}' unavailable: {exc}")
+    return found
+
+
+def score_media_candidate(candidate, scene, query, want_video, used_ids, used_urls, used_titles):
+    """Score a candidate before downloading. Returns None to reject it outright."""
+    download_url = candidate.get("download_url") or ""
+    asset_id = candidate.get("asset_id") or ""
+    if not download_url or not asset_id:
+        return None
+    if asset_id in used_ids or download_url in used_urls:
+        return None  # exact same clip already used in this video
+    title_key = re.sub(r"[^a-z0-9]+", " ", str(candidate.get("title") or "").lower()).strip()
+    if len(title_key) > 12 and title_key in used_titles:
+        return None
+    if is_watermarked_domain(download_url):
+        return None
+
+    width = int(candidate.get("width") or 0)
+    height = int(candidate.get("height") or 0)
+    if width and height and width <= height:
+        return None  # landscape-only for a 16:9 canvas
+
+    text = f"{candidate.get('title', '')} {candidate.get('metadata', '')}".lower()
+    scene_text = " ".join(
+        str(scene.get(key) or "") for key in
+        ("sentence", "narration", "title", "subtitle", "media_query",
+         "visual_subject", "location", "region", "detail")
+    ).lower()
+    candidate_tokens = media_tokens(text)
+    scene_tokens = scene_visual_tokens(scene)
+    query_tokens = media_tokens(query)
+
+    if (candidate_tokens & HARD_OFFTOPIC_TOKENS) - scene_tokens:
+        return None
+    if any(phrase in text and phrase not in scene_text for phrase in HARD_OFFTOPIC_PHRASES):
+        return None
+
+    score = 0.0
+    if width and height:
+        score += 20
+        if width >= 1920:
+            score += 8
+        elif width >= 1280:
+            score += 6
+        elif width >= 960:
+            score += 3
+        else:
+            score -= 8
+    else:
+        score -= 12
+
+    query_overlap = candidate_tokens & query_tokens
+    score += min(len(query_overlap), 3) * 9
+    scene_overlap = candidate_tokens & scene_tokens
+    score += min(len(scene_overlap), 5) * 4
+    score += min(len(candidate_tokens & SERIES_LOCATION_TOKENS), 2) * 6
+    scene_location_tokens = media_tokens(scene.get("location", ""), scene.get("region", ""))
+    if scene_location_tokens & candidate_tokens:
+        score += 10
+    if not query_overlap and not scene_overlap:
+        score -= 22  # subject mismatch: nothing connects the shot to the beat
+
+    abstract_hits = candidate_tokens & ABSTRACT_MEDIA_TOKENS
+    if abstract_hits:
+        score -= 18 * min(len(abstract_hits), 2)
+        if scene_location_tokens:
+            score -= 20  # abstract filler over a real place is doubly wrong
+
+    for flag in UNRELATED_FLAGS:
+        if flag in text and flag not in scene_text:
+            score -= 35
+            break
+
+    if want_video:
+        score += 15 if candidate.get("is_video") else -12
+    else:
+        score += 4 if not candidate.get("is_video") else -6
+
+    provider = str(candidate.get("provider", "")).upper()
+    if "WIKIMEDIA" in provider:
+        score += 3
+    elif "PEXELS" in provider:
+        score += 2
+
+    return score
+
+
+def clear_scene_media(index):
+    for path in MEDIA_DIR.glob(f"scene_{index:02d}.*"):
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
+def download_media_candidate(candidate, index):
+    """Fetch the winning candidate and write it as scene_<index> media."""
+    raw, content_type = http_get_bytes(candidate["download_url"])
+    if len(raw) < 8192:
+        raise RuntimeError(f"candidate {candidate['asset_id']} returned {len(raw)} bytes")
+    if len(raw) > MAX_DOWNLOAD_BYTES:
+        raise RuntimeError(f"candidate {candidate['asset_id']} exceeds download size cap")
+    MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+    clear_scene_media(index)
+
+    if candidate.get("is_video"):
+        suffix = next(
+            (item for item in VIDEO_SUFFIXES if str(candidate["download_url"]).lower().endswith(item)),
+            ".mp4",
+        )
+        if suffix == ".mp4" and "webm" in (content_type or "").lower():
+            suffix = ".webm"
+        destination = MEDIA_DIR / f"scene_{index:02d}{suffix}"
+        destination.write_bytes(raw)
+        if suffix in (".webm", ".ogg", ".ogv", ".mov"):
+            mp4 = destination.with_suffix(".mp4")
+            if not transcode_video(destination, mp4):
+                raise RuntimeError(f"could not transcode {destination.name} to H.264 MP4")
+            destination.unlink(missing_ok=True)
+            destination = mp4
+        poster = write_poster(destination, MEDIA_DIR / f"scene_{index:02d}_poster.jpg")
+        asset = {
+            "media": f"media/{destination.name}",
+            "media_type": "video",
+            "media_source": candidate["media_source"],
+            "asset_id": candidate["asset_id"],
+        }
+        if poster:
+            asset["poster"] = f"media/{poster.name}"
+    else:
+        suffix = image_suffix(content_type, candidate["download_url"])
+        destination = MEDIA_DIR / f"scene_{index:02d}{suffix}"
+        destination.write_bytes(raw)
+        asset = {
+            "media": f"media/{destination.name}",
+            "media_type": "photo",
+            "media_source": candidate["media_source"],
+            "asset_id": candidate["asset_id"],
+        }
+
+    asset.update({
+        "media_license": candidate.get("license", ""),
+        "media_author": candidate.get("author", ""),
+        "media_page_url": candidate.get("page_url", ""),
+    })
+    return asset
+
+
+def fetch_media_smart(scenes):
+    """Select, score and download media for every real-media scene.
+
+    Gathers the top 6 candidates per query from Pexels, Pixabay and Wikimedia
+    Commons, scores before downloading, retries with fallback_queries and
+    auto-generated camera-literal terms, and never reuses the same asset.
+    """
+    if not scenes:
+        raise RuntimeError("No scenes supplied for media fetch")
+    MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+    used_ids, used_urls, used_titles = set(), set(), set()
+
+    for index, scene in enumerate(scenes, 1):
+        if scene.get("component") in FULLSCREEN_GRAPHICS or scene.get("media_type") == "graphic":
+            scene["media"] = ""
+            scene["media_type"] = "graphic"
+            scene["media_source"] = "GOMOTION STUDIO / ORIGINAL VECTOR"
+            continue
+
+        requested_video = (
+            scene.get("media_kind") == "video"
+            or scene.get("media_type") in ("video", "broll")
+        )
+        want_video = requested_video or any(
+            term in str(scene.get("media_query") or "").lower()
+            for term in MOVING_VIDEO_TERMS
+        )
+        plan = scene_query_plan(scene)
+        ranked = []
+        best_score = float("-inf")
+
+        for attempt, query in enumerate(plan, 1):
+            if attempt > MAX_QUERY_ATTEMPTS:
+                break
+            candidates = []
+            candidates.extend(pexels_candidates(query, want_video))
+            candidates.extend(pixabay_candidates(query, want_video))
+            candidates.extend(wikimedia_candidates(query, want_video))
+            log(f"Scene {index}: scored {len(candidates)} candidates for '{query}'")
+            for candidate in candidates:
+                score = score_media_candidate(
+                    candidate, scene, query, want_video,
+                    used_ids, used_urls, used_titles,
+                )
+                if score is None:
+                    continue
+                ranked.append((score, candidate, query))
+                best_score = max(best_score, score)
+            if best_score >= STRONG_MEDIA_SCORE:
+                break
+
+        ranked.sort(key=lambda item: item[0], reverse=True)
+        if not ranked:
+            fallback = local_asset(scene, index, scene.get("media_query") or "scene")
+            if fallback:
+                scene.update(fallback)
+                scene["media_query_used"] = "local archive"
+                used_ids.add(fallback.get("asset_id", ""))
+                log(f"Scene {index}: local archive fallback for '{scene.get('media_query')}'")
+                continue
+            raise RuntimeError(
+                f"No licensed landscape media found for scene {scene.get('id', index)} "
+                f"(queries: {', '.join(plan)})"
+            )
+
+        best, best_query, asset = None, "", None
+        for score, candidate, query in ranked[:5]:
+            if score < MIN_MEDIA_SCORE:
+                log(
+                    f"Scene {index}: best candidate scored {score:.1f} "
+                    f"(< {MIN_MEDIA_SCORE}); using the closest match from '{query}'"
+                )
+            try:
+                asset = download_media_candidate(candidate, index)
+            except Exception as exc:  # noqa: BLE001 - try the next ranked candidate
+                log(f"Scene {index}: download failed ({exc}); trying next candidate")
+                continue
+            best, best_query, best_score = candidate, query, score
+            break
+        if not asset or not best:
+            raise RuntimeError(f"Could not download licensed media for scene {index}")
+
+        asset["media_query_used"] = best_query
+        asset["media_score"] = round(best_score, 1)
+        scene.update(asset)
+        if asset.get("media_type") == "video":
+            scene["media_kind"] = "video"
+        used_ids.add(best["asset_id"])
+        used_urls.add(best["download_url"])
+        title_key = re.sub(r"[^a-z0-9]+", " ", str(best.get("title") or "").lower()).strip()
+        if title_key:
+            used_titles.add(title_key)
+        log(
+            f"Scene {index}: {asset['media_type']} score={best_score:.1f} "
+            f"query='{best_query}' -> {asset['media']} ({asset['media_source']})"
+        )
+        time.sleep(0.2)
+
+
+def write_attribution(scenes):
+    """Write ATTRIBUTION.txt at the repo root and into out/ (gitignored)."""
+    lines = [
+        "VIDRUSH / GOMOTION — MEDIA ATTRIBUTION",
+        "=" * 52,
+        "",
+        "Every clip/photo below was selected from Pexels, Pixabay, or Wikimedia Commons.",
+        "",
+    ]
+    for scene in scenes:
+        if scene.get("media_type") not in ("photo", "video") or not scene.get("media_source"):
+            continue
+        lines.append(f"{scene.get('id', '?')}: {scene['media_source']}")
+        if scene.get("media_license"):
+            lines.append(f"  License: {scene['media_license']}")
+        if scene.get("media_author"):
+            lines.append(f"  Author:  {scene['media_author']}")
+        if scene.get("media_page_url"):
+            lines.append(f"  Source:  {scene['media_page_url']}")
+        lines.append(f"  File:    {scene.get('media', '')}")
+        lines.append("")
+    lines.extend([
+        "Licenses allowed: Public domain, CC0, CC-BY-3.0, CC-BY-4.0 (Wikimedia Commons),",
+        "Pexels License, Pixabay License.",
+        "NC, ND, CC-BY-SA, All Rights Reserved, and watermarked stock domains are rejected.",
+        "",
+    ])
+    text = "\n".join(lines)
+    (ROOT / "ATTRIBUTION.txt").write_text(text, encoding="utf-8")
+    out_dir = ROOT / "out"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "ATTRIBUTION.txt").write_text(text, encoding="utf-8")
+    log("Wrote ATTRIBUTION.txt (repo root + out/)")
 
 
 def refine_scenes_with_gemini(manifest, api_keys=None):
@@ -447,17 +1128,18 @@ def prepare(api_keys=None):
     # Normalize editorial metadata, then enforce the master-template contract.
     scenes = apply_editorial_rules(manifest, scenes)
     validate_editorial_pacing(scenes)
+    normalize_scene_queries(scenes)
     manifest["scenes"] = scenes
     manifest.setdefault("bottom_captions", False)
 
     # Persist (possibly refined) scenes so build_audio.py reads the current scene list.
     MANIFEST.write_text(json.dumps(manifest, indent=2))
 
-    # b) Fetch licensed real media. Missing media fails loudly instead of
-    #    producing irrelevant procedural wireframes or blank scenes.
-    log("Fetching dynamic real media for all scenes")
+    # b) Fetch licensed real media with multi-candidate scoring. Missing media
+    #    fails loudly instead of producing irrelevant wireframes or blanks.
+    log("Fetching dynamic real media for all scenes (scored candidates)")
     try:
-        fetch_gomotion_media(scenes)
+        fetch_media_smart(scenes)
     except Exception as e:
         raise RuntimeError(f"Real-media fetch failed; refusing a blank/procedural render: {e}") from e
 
@@ -465,19 +1147,22 @@ def prepare(api_keys=None):
     # never 404s and never hands an .mp4 to Remotion's <Img> (scene 1 is often a
     # full-screen graphic with no media).
     thumb = manifest.get("thumbnail", {}) or {}
-    image_exts = (".jpg", ".jpeg", ".png", ".webp")
+
+    def still_available(value):
+        candidate = str(value or "").replace("\\", "/")
+        if not candidate or not candidate.lower().endswith(IMAGE_SUFFIXES):
+            return False
+        return (MEDIA_DIR / candidate.replace("media/", "")).is_file()
+
     real_image = ""
     for s in scenes:
-        m = str(s.get("media") or "")
-        if m and m.lower().endswith(image_exts) and not m.endswith("_fallback.svg"):
-            real_image = m
+        if still_available(s.get("media")):
+            real_image = s["media"]
             break
     if not real_image:
-        # No still assigned; fall back to an extracted poster frame of a video.
         for s in scenes:
-            poster = str(s.get("poster") or "")
-            if poster and poster.lower().endswith(image_exts) and not poster.endswith("_fallback.svg"):
-                real_image = poster
+            if still_available(s.get("poster")):
+                real_image = s["poster"]
                 break
     if not real_image:
         log("Thumbnail has no still image available; rendering with the graphic fallback")
@@ -555,16 +1240,8 @@ def prepare(api_keys=None):
     SYNCED.write_text(json.dumps(synced_manifest, indent=2))
     log(f"Wrote build/synced_manifest.json — {len(synced_scenes)} scenes, {cursor} frames total")
 
-    # Write ATTRIBUTION.txt — source credits for every real-media scene.
-    attr_lines = ["VIDRUSH / GOMOTION — MEDIA ATTRIBUTION", "=" * 52, ""]
-    for s in synced_scenes:
-        if s.get("media_type") in ("photo", "video") and s.get("media_source"):
-            attr_lines.append(f"{s.get('id', '?')}: {s['media_source']}")
-    attr_lines.append("")
-    attr_lines.append("Licenses: Wikimedia Commons / Pexels / Pixabay — Public domain, CC0, CC-BY-3.0, CC-BY-4.0 only.")
-    attr_lines.append("NC, ND, CC-BY-SA, All Rights Reserved, and watermarked stock domains are rejected.")
-    (ROOT / "ATTRIBUTION.txt").write_text("\n".join(attr_lines), encoding="utf-8")
-    log("Wrote ATTRIBUTION.txt")
+    # Write ATTRIBUTION.txt — license, author and source URL per real-media scene.
+    write_attribution(synced_scenes)
 
     # Also write remotion-template/src/manifest-data.ts for MainDoc.tsx import.
     scenes_ts = []

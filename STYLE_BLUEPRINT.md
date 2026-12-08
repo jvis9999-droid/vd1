@@ -67,12 +67,34 @@ All templates in `remotion-template/src/` with the new palette:
 - Ken Burns: image `scale 1 → 1.10` over scene duration.
 - Audio: `edge-tts` (`en-US-AndrewMultilingualNeural`, `rate="-4%"`) with TTS pronunciation overrides, mixed over `-24 dB` dark ambient score and `-18 dB` transition whoosh/tick SFX.
 
-## 7. MEDIA & LICENSE (monetization-safe, mandatory)
+## 7. MEDIA SELECTION & LICENSE (monetization-safe, mandatory)
 
-- Only Pexels API, Pixabay API, Wikimedia Commons: `CC0`, `Public Domain`, `CC-BY-3.0`, `CC-BY-4.0`. Reject `NC`, `ND`, `SA`, `All Rights Reserved`, watermarked.
-- 2-Word Concrete Noun Search Rule: 2-3 concrete visual nouns only (e.g., `"Forest City Johor"`, `"Johor Singapore Causeway"`). Enforce exact topic/location matching; reject unrelated landmarks.
-- Real video: transcode fetched `.webm`/`.mp4` to H.264 30fps via `ffmpeg` for Remotion `<OffthreadVideo>`. At least 30–40% of real B-roll scenes use actual moving video clips.
+### 7.1 License & source whitelist
+- Only Pexels API, Pixabay API, Wikimedia Commons: `CC0`, `Public Domain`, `CC-BY-3.0`, `CC-BY-4.0` (plus the native Pexels / Pixabay licenses). Reject `NC`, `ND`, `SA`, `All Rights Reserved`, watermarked stock domains.
+- Every selected asset writes `License`, `Author` and `Source` into `ATTRIBUTION.txt` (repo root and `out/`).
+
+### 7.2 Camera-literal query rule (anti-mismatch)
+- Every `media_query` in `project/manifest.json` MUST describe a **concrete, filmable subject or location**: a thing the camera can physically point at.
+  - GOOD: `"kuala lumpur government building"`, `"modern waterfront apartment towers"`, `"johor coastline aerial"`, `"construction site cranes"`.
+  - BAD: `"policy uncertainty"`, `"market sentiment"`, `"the business-model flaw"`, `"capital flight"` — these are narration ideas, not shots.
+- 2–3 concrete nouns only (topic + location). Never pass full sentences to stock APIs.
+- Optional per-scene `fallback_queries`: an ordered list of cleaner visual alternatives. The pipeline also auto-generates camera-literal fallbacks (`coastal land reclamation`, `construction site cranes`, `waterfront apartment towers`, …) when the primary query is weak or abstract.
+
+### 7.3 Multi-candidate scoring (automatic, in `scripts/cloud_pipeline.py`)
+For each scene the pipeline fetches the **top 6 candidates per query** from Pexels, Pixabay and Wikimedia Commons, scores them **before** downloading, and never reuses a clip:
+- **Landscape enforcement:** reject any asset where `width <= height` (16:9 canvas).
+- **Subject matching:** reward overlap with scene narration, `visual_subject`, `location`/`region`, and query terms; boost series locations (Johor / Malaysia / Singapore / Forest City / Causeway).
+- **Hard rejects:** space/NASA/astronaut/Mars imagery, moon-landing or rocket-launch footage, anime/cartoon/unicorn, unrelated national flags, watermarked domains.
+- **Soft penalties:** abstract loops (`abstract`, `particles`, `bokeh`, `gradient`, `confetti`, wireframe/neon filler) especially over real locations, unknown dimensions, low resolution, portrait-ish assets.
+- **Duplicate guard:** the same asset id, download URL or long title can never appear twice in one video.
+- If the best score is below the relevance threshold, the pipeline retries with `fallback_queries` and auto-generated simpler terms before settling for the closest match; a scene never goes blank.
+
+### 7.4 Delivery format
+- Real video: transcode fetched `.webm`/`.ogg`/`.mov` to H.264 30fps via `ffmpeg` for Remotion `<OffthreadVideo>`; always extract a `_poster.jpg`.
+- At least 30–40% of real B-roll scenes use actual moving video clips; every `"type": "broll"` scene must download a real `.mp4`/`.webm`.
 - Lower-third source tags on every real-media scene (Wikimedia Commons / Pexels / Pixabay / LOCAL ARCHIVE).
+- Thumbnail: the `thumbnail.image` must be an existing still (`.jpg/.jpeg/.png/.webp`) — never a video path.
+
 
 ---
 
