@@ -550,7 +550,8 @@ def prepare(api_keys=None):
         if s.get("media_type") in ("photo", "video") and s.get("media_source"):
             attr_lines.append(f"{s.get('id', '?')}: {s['media_source']}")
     attr_lines.append("")
-    attr_lines.append("Licenses: Wikimedia Commons / Pexels / Pixabay — CC0, Public Domain, CC-BY-3.0, CC-BY-4.0.")
+    attr_lines.append("Licenses: Wikimedia Commons / Pexels / Pixabay — Public domain, CC0, CC-BY-3.0, CC-BY-4.0 only.")
+    attr_lines.append("NC, ND, CC-BY-SA, All Rights Reserved, and watermarked stock domains are rejected.")
     (ROOT / "ATTRIBUTION.txt").write_text("\n".join(attr_lines), encoding="utf-8")
     log("Wrote ATTRIBUTION.txt")
 

@@ -36,7 +36,7 @@ GoMotion engine (`remotion-template/src/`) — frozen during production except t
 - Audio: `edge-tts` + `-24 dB` dark ambient + `-18 dB` transition SFX mix.
 
 ## Monetization-Safe Media & Video Quota (mandatory for every fetch)
-- License filter: only Pexels API, Pixabay API, or Wikimedia Commons where license is `CC0`, `Public Domain`, or `CC-BY`. Reject `NC`, `ND`, `All Rights Reserved`, watermarked domains.
+- License filter: only Pexels API, Pixabay API, or Wikimedia Commons where license is `Public domain`, `CC0`, `CC-BY-3.0`, or `CC-BY-4.0`. Reject `CC-BY-SA`, `NC`, `ND`, `All Rights Reserved`, and watermarked stock domains.
 - 2-Word Concrete Noun Search Rule: never pass full sentences to stock APIs; always 2–3 concrete visual nouns (e.g., `"coastal cliff waves"`).
 - Video Quota (45%+ .mp4): every `"type": "broll"` scene MUST download an actual `.mp4` video from Pexels Video or Pixabay Video.
 
@@ -97,8 +97,17 @@ This keeps the entire trigger → watch → download → delete loop inside Open
 - Save a complete `project/manifest_template.json` demonstrating all 7 archetypes (including `beacon` and `route` maps + `ActorNodeBoard`).
 - Future episodes ONLY edit `project/manifest.json`; `remotion-template/` is the frozen engine.
 
+## Self-Audit Loop on qa_grid.jpg (self-correcting QA)
+After every 360p render finishes and `qa_grid.jpg` is downloaded into `./out/`, automatically:
+1. Inspect `qa_grid.jpg` using vision (open it in the Review pane and examine each scene panel).
+2. Identify any scene panel that looks off-topic, mismatched, or visually weak (e.g., space/astronauts for coastal reclamation, unrelated landmarks, blank/black frames, portrait video in a 16:9 scene, repeated clip across consecutive scenes).
+3. Update only those `media_query` entries in `project/manifest.json` with cleaner/broader 2–3 word concrete noun keywords (topic + location).
+4. Re-run `prepare` (`python scripts/cloud_pipeline.py prepare`) to regenerate media, then re-trigger `render.yml` at 360p.
+5. Download the new `qa_grid.jpg` and verify again before finishing.
+Loop up to 3 times. If all panels pass, proceed.
+
 ## Zero-App-Switching Commands (OpenCode)
-- `approve` (draft): compress `project/manifest.json` → `gh workflow run render.yml -f manifest_gz_b64="$(gzip -c project/manifest.json | base64 -w0)" -f quality=360p`, then block on `gh run watch <run_id> --exit-status`, then download `DRAFT_360p` + `qa_grid` to `./out/` and delete the remote artifact via `gh api`.
+- `approve` (draft): compress `project/manifest.json` → `gh workflow run render.yml -f manifest_gz_b64="$(gzip -c project/manifest.json | base64 -w0)" -f quality=360p`, then block on `gh run watch <run_id> --exit-status`, then download `DRAFT_360p` + `qa_grid` to `./out/` and delete the remote artifact via `gh api`. Then run the self-audit loop on `qa_grid.jpg`.
 - `final`: same as `approve` but `-f quality=1080p`, then download to `./out/`.
 - `render 1080p`: `gh workflow run render.yml -f manifest_gz_b64="$(gzip -c project/manifest.json | base64 -w0)" -f quality=1080p`, block on `gh run watch <run_id> --exit-status`, download via `gh run download` / `fetch_artifacts.py`, delete artifact via `gh api`.
 

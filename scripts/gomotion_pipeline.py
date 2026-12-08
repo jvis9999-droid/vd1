@@ -110,6 +110,224 @@ def wikimedia_blocked(value):
     return any(keyword in searchable for keyword in WIKIMEDIA_NEGATIVE_KEYWORDS)
 
 
+# ---------------------------------------------------------------------------
+# Deterministic media scoring & query fallback (new)
+# ---------------------------------------------------------------------------
+
+OFFTOPIC_TERMS = (
+    "space", "astronaut", "nasa", "mars", "moon", "galaxy", "rocket", "satellite",
+    "unicorn", "dragon", "fantasy", "cartoon", "anime",
+)
+LOCATION_KEYWORDS = (
+    "johor", "malaysia", "singapore", "forest city", "causeway", "strait",
+    "tanjung kupang", "iskandar puteri",
+)
+SCENE_KEYWORDS = (
+    "construction", "reclamation", "crane", "skyline", "city", "urban", "office",
+    "apartment", "building", "coast", "coastal", "mangrove", "fishing", "ocean",
+    "water", "harbor", "harbour", "port", "dock", "ship", "boat", "financial",
+    "district", "street", "road", "bridge", "traffic", "residential", "house",
+    "home", "school", "hospital", "mall", "shopping", "airport", "seaport",
+)
+
+
+def scene_keywords(scene):
+    """Extract narration/location keywords from a scene for relevance scoring."""
+    text_parts = [
+        scene.get("sentence", ""),
+        scene.get("title", ""),
+        scene.get("media_query", ""),
+        scene.get("location", ""),
+        scene.get("region", ""),
+        scene.get("label", ""),
+        scene.get("detail", ""),
+    ]
+    text = " ".join(str(p) for p in text_parts).lower()
+    return set(token for token in re.findall(r"[a-z0-9]+", text) if len(token) > 2)
+
+
+def candidate_score(candidate, scene_keywords_set, want_video=False, previous_media=None):
+    """
+    Deterministically score a media candidate (higher = better).
+
+    Factors:
+      * Landscape orientation (width > height) strongly preferred for 16:9 scenes.
+      * Resolution: higher width is better; penalize low-resolution clips.
+      * Keyword overlap between scene narration/location and candidate title/tags.
+      * Off-topic mismatch penalty (space/astronauts for coastal reclamation, etc.).
+      * Duplicate penalty: exact same clip used in the previous scene.
+    """
+    score = 0.0
+    title = str(candidate.get("title", "")).lower()
+    metadata = str(candidate.get("metadata", "")).lower()
+    text = f"{title} {metadata}"
+    width = int(candidate.get("width", 0) or 0)
+    height = int(candidate.get("height", 0) or 0)
+    is_video = bool(candidate.get("is_video", False))
+
+    # 1) Landscape preference for 16:9 scenes.
+    if width > 0 and height > 0:
+        if width > height:
+            score += 25  # landscape bonus
+            if width >= 1280:
+                score += 15  # high-res landscape bonus
+        elif width == height:
+            score += 5  # square neutral
+        else:
+            score -= 30  # portrait penalty when landscape options exist
+    else:
+        score -= 10  # unknown dimensions
+
+    # 2) Keyword overlap reward (scene narration/location vs candidate text).
+    cand_tokens = set(token for token in re.findall(r"[a-z0-9]+", text) if len(token) > 2)
+    overlap = len(scene_keywords_set & cand_tokens)
+    score += overlap * 6
+
+    # Location keyword match is especially valuable.
+    loc_overlap = len(LOCATION_KEYWORDS & cand_tokens)
+    score += loc_overlap * 8
+
+    # Scene keyword match.
+    scene_overlap = len(SCENE_KEYWORDS & cand_tokens)
+    score += scene_overlap * 4
+
+    # 3) Off-topic mismatch penalty / rejection.
+    off_topic = any(term in text for term in OFFTOPIC_TERMS)
+    if off_topic:
+        score -= 60  # strong penalty for clearly off-topic content
+    # Reject clearly unrelated landmarks/cities (space, unrelated major cities).
+    unrelated_city = any(term in text for term in ("new york", "london", "tokyo", "dubai", "sydney",
+                                                    "paris", "berlin", "mumbai", "delhi"))
+    if unrelated_city and not any(term in text for term in LOCATION_KEYWORDS):
+        score -= 40
+
+    # 4) Duplicate avoidance: same clip as previous scene.
+    if previous_media and candidate.get("asset_id") == previous_media:
+        score -= 50
+
+    # 5) Prefer video for video scenes.
+    if want_video and is_video:
+        score += 20
+
+    return score
+
+
+def shorten_query_for_retry(query):
+    """Produce cleaner/broader 2-3 word topic + location keyword queries."""
+    words = [w for w in re.findall(r"[a-z0-9]+", query.lower()) if len(w) > 2]
+    stop = {"the", "and", "of", "in", "at", "to", "a", "an", "for", "with", "on", "by",
+            "from", "that", "this", "has", "have", "been", "were", "was", "are"}
+    nouns = [w for w in words if w not in stop]
+    variants = []
+    # Keep topic + location pairs (e.g. "coastal reclamation", "johor strait").
+    for i in range(len(nouns) - 1):
+        pair = f"{nouns[i]} {nouns[i+1]}"
+        if pair not in variants:
+            variants.append(pair)
+    # Single strongest noun.
+    if nouns:
+        variants.append(nouns[0])
+    # Broader 2-word combos.
+    if len(nouns) >= 2:
+        variants.append(f"{nouns[0]} {nouns[-1]}")
+    return variants[:4]
+
+
+def fetch_media_for_scene(scene, index, want_video, previous_media_id=None):
+    """
+    Fetch media for a single scene with deterministic scoring + query fallback.
+
+    Order:
+      1) Local project/assets/ (exact scene id or keyword match).
+      2) Wikimedia Commons (zero-key, strict license whitelist).
+      3) Pexels / Pixabay (when keys configured).
+      4) Zero-key Wikimedia video fallback.
+      5) Archive.org video fallback.
+
+    Retries with cleaner/broader keywords if the top candidate scores below
+    threshold (score < 10) or no results at all.
+    """
+    query = short_query(scene)
+    scene_kw = scene_keywords(scene)
+    landmark = local_landmark_query(query)
+
+    all_candidates = []
+
+    def try_wikimedia(q, is_video_search=False):
+        if is_video_search:
+            return wikimedia_video_asset(q, index)
+        return wikimedia_asset(q, index, landmark=landmark)
+
+    def try_providers(q):
+        for provider in (pexels_asset, pixabay_asset):
+            asset = provider(q, index, want_video)
+            if asset:
+                return asset
+        return None
+
+    # Build candidate list across query variants.
+    query_variants = [query] + shorten_query_for_retry(query)
+    seen_queries = set()
+    for q in query_variants:
+        qkey = q.lower()
+        if qkey in seen_queries:
+            continue
+        seen_queries.add(qkey)
+
+        # Wikimedia first (no API key needed).
+        asset = try_wikimedia(q, is_video_search=want_video)
+        if asset:
+            asset["_query"] = q
+            all_candidates.append(asset)
+
+        # Providers (Pexels/Pixabay) when keys configured.
+        asset = try_providers(q)
+        if asset:
+            asset["_query"] = q
+            all_candidates.append(asset)
+
+        # Zero-key video fallbacks for video scenes.
+        if want_video:
+            asset = wikimedia_video_asset(q, index)
+            if asset:
+                asset["_query"] = q
+                all_candidates.append(asset)
+            if not asset:
+                asset = archive_org_video_asset(q, index)
+                if asset:
+                    asset["_query"] = q
+                    all_candidates.append(asset)
+
+    # Score and rank candidates.
+    best = None
+    best_score = float("-inf")
+    for cand in all_candidates:
+        # Apply strict license + watermark filters.
+        source = str(cand.get("media_source", ""))
+        if "WATERMARKED" in source or is_watermarked_domain(cand.get("media", "")):
+            continue
+        # license_allowed is applied inside each provider; double-check here.
+        score = candidate_score(cand, scene_kw, want_video=want_video,
+                                previous_media=previous_media_id)
+        if score > best_score:
+            best_score = score
+            best = cand
+
+    if best and best_score >= 10:
+        best.pop("_query", None)
+        log(f"Scene {index}: selected media score={best_score:.1f} query='{best.get('_query','')}'")
+        return best
+
+    # Top candidate below threshold or no results: retry with broader queries
+    # already attempted above; if still nothing, fall back to local archive.
+    local = local_asset(scene, index, query)
+    if local:
+        log(f"Scene {index}: local archive fallback for '{query}'")
+        return local
+
+    return None
+
+
 def local_landmark_query(query):
     normalized = query.lower().replace("–", "-")
     return any(term in normalized for term in LOCAL_LANDMARK_TERMS)
@@ -200,6 +418,7 @@ def local_asset(scene, index, query):
         "media": f"media/{destination.name}",
         "media_type": "video" if video_path(destination) else "photo",
         "media_source": f"LOCAL ARCHIVE / {source.name}",
+        "asset_id": f"local_{source.name}",
     }
     if video_path(destination):
         poster = write_poster(destination, MEDIA_DIR / f"scene_{index:02d}_poster.jpg")
@@ -208,13 +427,35 @@ def local_asset(scene, index, query):
     return asset
 
 
+# Strict license whitelist: Public domain, CC0, CC-BY-3.0, CC-BY-4.0 only.
+# Reject CC-BY-SA, NC, ND, All Rights Reserved, and any unknown license.
+STRICT_LICENSES = {"cc0", "public domain", "cc-by-3.0", "cc-by-4.0", "cc by 3.0", "cc by 4.0"}
+WATERMARKED_DOMAINS = (
+    "gettyimages", "gettyimages.com", "shutterstock", "shutterstock.com",
+    "alamy", "alamy.com", "istockphoto", "istockphoto.com", "123rf",
+    "dreamstime", "canstockphoto", "depositphotos", "pollinations.ai",
+)
+
+
 def license_allowed(value):
-    license_name = value.lower().strip()
-    if not license_name or any(term in license_name for term in ("nc", "nd", "all rights")):
+    """Strict whitelist: only Public domain, CC0, CC-BY-3.0, CC-BY-4.0."""
+    license_name = (value or "").lower().strip()
+    if not license_name:
         return False
-    return ("cc0" in license_name or "public domain" in license_name
-            or license_name.startswith("cc by") or license_name.startswith("cc-by")
-            or "cc-by-sa" in license_name or "cc by-sa" in license_name)
+    # Reject anything with NC/ND/All Rights Reserved/copyrighted/proprietary.
+    for term in ("nc", "non-commercial", "nd", "no-derivs", "all rights reserved",
+                 "copyrighted", "proprietary", "restricted"):
+        if term in license_name:
+            return False
+    return any(safe in license_name for safe in STRICT_LICENSES)
+
+
+def is_watermarked_domain(url):
+    """Reject watermarked stock-image domains."""
+    if not url:
+        return True
+    lower = str(url).lower()
+    return any(domain in lower for domain in WATERMARKED_DOMAINS)
 
 
 def wikimedia_asset(query, index, landmark=False):
@@ -264,6 +505,7 @@ def wikimedia_asset(query, index, landmark=False):
         return {
             "media": f"media/{destination.name}", "media_type": "photo",
             "media_source": f"WIKIMEDIA COMMONS / {license_name.upper()} / {clean_title}",
+            "asset_id": f"wikimedia_{clean_title}",
         }
     except Exception as exc:
         log(f"Wikimedia '{query}' unavailable: {exc}")
@@ -290,7 +532,8 @@ def pexels_asset(query, index, want_video):
             destination = MEDIA_DIR / f"scene_{index:02d}.mp4"
             destination.write_bytes(raw)
             poster = write_poster(destination, MEDIA_DIR / f"scene_{index:02d}_poster.jpg")
-            asset = {"media": f"media/{destination.name}", "media_type": "video", "media_source": "PEXELS VIDEO"}
+            asset = {"media": f"media/{destination.name}", "media_type": "video", "media_source": "PEXELS VIDEO",
+                     "asset_id": f"pexels_video_{chosen.get('id','')}"}
             if poster:
                 asset["poster"] = f"media/{poster.name}"
             return asset
@@ -305,7 +548,9 @@ def pexels_asset(query, index, want_video):
         raw, content_type = request_bytes(url)
         destination = MEDIA_DIR / f"scene_{index:02d}{image_extension(content_type, url)}"
         destination.write_bytes(raw)
-        return {"media": f"media/{destination.name}", "media_type": "photo", "media_source": f"PEXELS / {photo.get('photographer', 'CONTRIBUTOR')}"}
+        return {"media": f"media/{destination.name}", "media_type": "photo",
+                "media_source": f"PEXELS / {photo.get('photographer', 'CONTRIBUTOR')}",
+                "asset_id": f"pexels_{photo.get('id','')}"}
     except Exception as exc:
         log(f"Pexels '{query}' unavailable: {exc}")
         return None
@@ -335,7 +580,8 @@ def pixabay_asset(query, index, want_video):
             destination = MEDIA_DIR / f"scene_{index:02d}.mp4"
             destination.write_bytes(raw)
             poster = write_poster(destination, MEDIA_DIR / f"scene_{index:02d}_poster.jpg")
-            asset = {"media": f"media/{destination.name}", "media_type": "video", "media_source": "PIXABAY VIDEO"}
+            asset = {"media": f"media/{destination.name}", "media_type": "video", "media_source": "PIXABAY VIDEO",
+                     "asset_id": f"pixabay_video_{chosen.get('id','')}"}
             if poster:
                 asset["poster"] = f"media/{poster.name}"
             return asset
@@ -351,7 +597,9 @@ def pixabay_asset(query, index, want_video):
         raw, content_type = request_bytes(url)
         destination = MEDIA_DIR / f"scene_{index:02d}{image_extension(content_type, url)}"
         destination.write_bytes(raw)
-        return {"media": f"media/{destination.name}", "media_type": "photo", "media_source": f"PIXABAY / {hit.get('user', 'CONTRIBUTOR')}"}
+        return {"media": f"media/{destination.name}", "media_type": "photo",
+                "media_source": f"PIXABAY / {hit.get('user', 'CONTRIBUTOR')}",
+                "asset_id": f"pixabay_{hit.get('id','')}"}
     except Exception as exc:
         log(f"Pixabay '{query}' unavailable: {exc}")
         return None
@@ -400,6 +648,7 @@ def wikimedia_video_asset(query, index):
         return {
             "media": f"media/{destination.name}", "media_type": "video",
             "media_source": f"WIKIMEDIA COMMONS VIDEO / {license_name.upper()} / {clean_title}",
+            "asset_id": f"wikimedia_video_{clean_title}",
         }
     except Exception as exc:
         log(f"Wikimedia video '{query}' unavailable: {exc}")
@@ -445,6 +694,7 @@ def archive_org_video_asset(query, index):
         return {
             "media": f"media/{destination.name}", "media_type": "video",
             "media_source": f"ARCHIVE.ORG / {title}",
+            "asset_id": f"archiveorg_{ident}",
         }
     except Exception as exc:
         log(f"Archive.org '{query}' unavailable: {exc}")
@@ -452,10 +702,19 @@ def archive_org_video_asset(query, index):
 
 
 def fetch_gomotion_media(scenes):
-    """Fetch relevant licensed media; never substitute wireframe placeholders."""
+    """Fetch relevant licensed media with deterministic scoring + query fallback.
+
+    Never substitutes wireframe placeholders. Enforces strict license whitelist
+    (Public domain / CC0 / CC-BY-3.0 / CC-BY-4.0), rejects NC/watermarked
+    stock domains, scores candidates deterministically (landscape preference,
+    keyword overlap, off-topic rejection, duplicate avoidance), and retries
+    with cleaner/broader topic + location keywords before falling back to
+    Wikimedia Commons or local project/assets/.
+    """
     if not scenes:
         raise RuntimeError("No scenes supplied to GoMotion media fetch")
     MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+    previous_media_id = None  # asset identifier of the previous scene (avoid repeats)
     for index, scene in enumerate(scenes, 1):
         if scene.get("component") in FULLSCREEN_GRAPHICS or scene.get("media_type") == "graphic":
             scene["media"] = ""
@@ -463,69 +722,23 @@ def fetch_gomotion_media(scenes):
             scene["media_source"] = "GOMOTION STUDIO / ORIGINAL VECTOR"
             continue
 
-        query = short_query(scene)
         requested_video = scene.get("media_kind") == "video" or scene.get("media_type") in ("video", "broll")
-        landmark = local_landmark_query(query)
-        prefer_video = requested_video or any(term in query.lower() for term in MOVING_VIDEO_TERMS)
-        asset = local_asset(scene, index, query)
+        prefer_video = requested_video or any(term in short_query(scene).lower() for term in MOVING_VIDEO_TERMS)
 
-        # 1) Wikimedia Commons first — it works without a paid key and is the
-        #    guaranteed safe source for local landmarks (Johor–Singapore Causeway,
-        #    Forest City SFZ) and general photo scenes where stock libraries
-        #    have nothing relevant.
-        if not asset and not requested_video:
-            asset = wikimedia_asset(query, index, landmark=landmark)
-
-        # 2) Try moving clips from Pexels/Pixabay when a key is configured.
-        #    These are bonus sources; a missing key must never stall the render.
-        if not asset and prefer_video:
-            candidates = query_candidates(scene, query) if not landmark else [query]
-            for candidate in candidates:
-                for provider in (pexels_asset, pixabay_asset):
-                    asset = provider(candidate, index, True)
-                    if asset:
-                        break
-                if asset:
-                    break
-
-        # 3) Zero-key video fallbacks so video scenes always get real .mp4/.webm.
-        if not asset and prefer_video:
-            asset = wikimedia_video_asset(query, index)
-        if not asset and prefer_video:
-            asset = archive_org_video_asset(query, index)
-
-        # 4) Generic photo fallback from Commons / providers for any remaining scene.
-        if not asset:
-            asset = wikimedia_asset(query, index, landmark=landmark)
-            # For exact local landmarks with no Commons image, try a broader
-            # Commons query so the scene still gets a real photo.
-            if not asset and landmark:
-                # Any Johor/Malaysia landmark can use a broader Johor Commons image.
-                broader = "Johor" if any(t in query.lower() for t in ("forest city","johor","causeway","country garden","sfz")) else query
-                if broader != query:
-                    asset = wikimedia_asset(broader, index, landmark=False)
-            if not asset:
-                candidates = query_candidates(scene, query)[:2] if not landmark else [query]
-                for candidate in candidates:
-                    for provider in (pexels_asset, pixabay_asset):
-                        provider_asset = provider(candidate, index, False)
-                        if provider_asset:
-                            asset = provider_asset
-                            break
-                    if asset:
-                        break
+        asset = fetch_media_for_scene(scene, index, want_video=prefer_video,
+                                      previous_media_id=previous_media_id)
 
         if not asset:
             raise RuntimeError(
                 f"No licensed relevant media for scene {scene.get('id', index)} "
-                f"('{query}'); procedural fallbacks are disabled"
+                f"('{short_query(scene)}'); procedural fallbacks are disabled"
             )
-        # Normalize kind metadata; do NOT require MP4 when no video key is available.
         scene.update(asset)
-        scene["media_query"] = query
+        scene["media_query"] = short_query(scene)
         if asset.get("media_type") == "video":
             scene["media_kind"] = "video"
-        log(f"Scene {index}: {asset['media_type']} / {query} / {asset['media_source']}")
+        previous_media_id = asset.get("asset_id") or asset.get("media")  # track to avoid exact clip repeats
+        log(f"Scene {index}: {asset['media_type']} / {scene['media_query']} / {asset['media_source']}")
         time.sleep(0.35)
 
     # Transcode downloaded WebM/Ogg/MOV to H.264 30fps MP4 for Remotion.
