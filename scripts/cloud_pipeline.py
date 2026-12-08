@@ -461,15 +461,26 @@ def prepare(api_keys=None):
     except Exception as e:
         raise RuntimeError(f"Real-media fetch failed; refusing a blank/procedural render: {e}") from e
 
-    # Point the thumbnail at a real available media file so the 1280x720 still
-    # never 404s (scene 1 is often a full-screen graphic with no media).
+    # Point the thumbnail at a real available STILL image so the 1280x720 still
+    # never 404s and never hands an .mp4 to Remotion's <Img> (scene 1 is often a
+    # full-screen graphic with no media).
     thumb = manifest.get("thumbnail", {}) or {}
+    image_exts = (".jpg", ".jpeg", ".png", ".webp")
     real_image = ""
     for s in scenes:
-        m = s.get("media", "")
-        if m and s.get("media_type") in ("photo", "video") and not m.endswith("_fallback.svg"):
+        m = str(s.get("media") or "")
+        if m and m.lower().endswith(image_exts) and not m.endswith("_fallback.svg"):
             real_image = m
             break
+    if not real_image:
+        # No still assigned; fall back to an extracted poster frame of a video.
+        for s in scenes:
+            poster = str(s.get("poster") or "")
+            if poster and poster.lower().endswith(image_exts) and not poster.endswith("_fallback.svg"):
+                real_image = poster
+                break
+    if not real_image:
+        log("Thumbnail has no still image available; rendering with the graphic fallback")
     thumb["image"] = real_image
     manifest["thumbnail"] = thumb
     log(f"Thumbnail image set to {real_image or '(none)'}")
