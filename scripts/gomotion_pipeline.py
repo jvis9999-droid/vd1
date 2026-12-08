@@ -75,7 +75,7 @@ def _temp_download_path():
     return path
 
 
-def request_bytes(url, headers=None, timeout=90, retries=5):
+def request_bytes(url, headers=None, timeout=90, retries=3):
     merged = {"User-Agent": USER_AGENT, **(headers or {})}
     last_error = None
     dl_path = _temp_download_path()
@@ -91,19 +91,17 @@ def request_bytes(url, headers=None, timeout=90, retries=5):
                 result = subprocess.run(cmd, capture_output=True, timeout=timeout + 5)
                 if result.returncode != 0:
                     stderr = result.stderr.decode()[:200]
-                    # HTTP 429 (curl exit 22) — retry with exponential backoff.
-                    if result.returncode == 22 and "429" in stderr and attempt < retries - 1:
-                        wait = 5 * (attempt + 1)
-                        log(f"HTTP 429 on {url[:80]}, retrying in {wait}s")
-                        time.sleep(wait)
-                        continue
+                    # HTTP 429 (curl exit 22) — fail fast so the caller can fall
+                    # back to the next media source instead of waiting minutes.
+                    if result.returncode == 22 and "429" in stderr:
+                        raise RuntimeError(f"HTTP 429 rate-limited: {url[:80]}")
                     raise RuntimeError(f"curl failed (exit {result.returncode}): {stderr}")
                 with open(dl_path, "rb") as f:
                     return f.read(), "application/octet-stream"
             except Exception as exc:
                 last_error = exc
                 if attempt < retries - 1:
-                    time.sleep(2 * (attempt + 1))
+                    time.sleep(1.0)
         raise RuntimeError(f"Download failed: {last_error}")
     finally:
         try:
@@ -304,22 +302,18 @@ def fetch_media_for_scene(scene, index, want_video, previous_media_id=None):
             all_candidates.append(asset)
 
     # 2) Wikimedia Commons — one attempt only with the original query, to avoid
-    #    rate limiting. Add delay before and after.
-    time.sleep(1.5)
+    #    rate limiting.
     asset = try_wikimedia(query, is_video_search=want_video)
     if asset:
         asset["_query"] = query
         all_candidates.append(asset)
-    time.sleep(1.5)
 
     # 3) Zero-key video fallbacks for video scenes (Wikimedia video, Archive.org).
     if want_video:
-        time.sleep(1.5)
         asset = wikimedia_video_asset(query, index)
         if asset:
             asset["_query"] = query
             all_candidates.append(asset)
-        time.sleep(1.5)
         if not any(c.get("is_video") for c in all_candidates):
             asset = archive_org_video_asset(query, index)
             if asset:
