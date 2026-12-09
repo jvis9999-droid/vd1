@@ -20,8 +20,18 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from editorial_routing import (
+    CONCRETE_QUERY_TOKENS,
+    enforce_routing_rules,
+    ensure_query_contract,
+    is_abstract_query,
+    plan_fallback_queries,
+    routing_metrics,
+    strict_mode_from_env,
+)
 from gomotion_pipeline import (
     MOVING_VIDEO_TERMS,
+    PROJECT_ASSETS,
     apply_editorial_rules,
     is_watermarked_domain,
     license_allowed,
@@ -351,7 +361,9 @@ def save_reference_image(image_bytes, idx):
 #   * attribution metadata (license, author, page URL) for ATTRIBUTION.txt.
 # ---------------------------------------------------------------------------
 
-CANDIDATES_PER_QUERY = 6
+CANDIDATES_PER_QUERY = 8
+MIN_HD_WIDTH = 1280
+MIN_HD_FALLBACK_WIDTH = 960
 MIN_MEDIA_SCORE = 18.0
 STRONG_MEDIA_SCORE = 42.0
 MAX_QUERY_ATTEMPTS = 4
@@ -401,6 +413,56 @@ STOPWORD_SET = {
 }
 IMAGE_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp")
 VIDEO_SUFFIXES = (".mp4", ".webm", ".ogg", ".ogv", ".mov")
+
+# Always-rejected generic motion-graphics loops (crystal/particle filler).
+ALWAYS_REJECT_TOKENS = {
+    "crystal", "crystals", "prism", "prisms", "fractal", "vaporwave",
+    "kaleidoscope", "morphing", "wireframes",
+}
+
+# Landmarks that belong to another country. When the narration anchors a
+# country/city, a landmark or flag from somewhere else is a hard reject.
+FOREIGN_LANDMARK_PHRASES = {
+    "eiffel tower": "france",
+    "big ben": "uk",
+    "london eye": "uk",
+    "statue of liberty": "usa",
+    "new york skyline": "usa",
+    "manhattan skyline": "usa",
+    "golden gate bridge": "usa",
+    "times square": "usa",
+    "tokyo tower": "japan",
+    "mount fuji": "japan",
+    "shibuya crossing": "japan",
+    "burj khalifa": "uae",
+    "dubai skyline": "uae",
+    "palm jumeirah": "uae",
+    "sydney opera house": "australia",
+    "taj mahal": "india",
+    "gateway of india": "india",
+    "forbidden city": "china",
+    "great wall of china": "china",
+    "shanghai skyline": "china",
+    "cn tower": "canada",
+    "colosseum": "italy",
+    "leaning tower of pisa": "italy",
+    "sagrada familia": "spain",
+    "brandenburg gate": "germany",
+    "kremlin": "russia",
+    "pyramids of giza": "egypt",
+    "marina bay sands": "singapore",
+    "petronas towers": "malaysia",
+}
+
+# Country anchors found in the narration / location metadata.
+COUNTRY_ANCHOR_TERMS = {
+    "malaysia": (
+        "johor", "malaysia", "malaysian", "kuala lumpur", "forest city",
+        "iskandar", "puteri", "tanjung kupang", "johor bahru", "penang",
+        "putrajaya", "selangor",
+    ),
+    "singapore": ("singapore", "singaporean", "marina bay", "sentosa"),
+}
 
 
 def media_tokens(*values):
@@ -474,33 +536,25 @@ def derive_concrete_query(scene, tokens):
 
 
 def normalize_scene_queries(scenes):
-    """Force camera-literal media_query entries and normalize fallback_queries."""
+    """Force a camera-literal media_query + 2-3 ordered fallback_queries.
+
+    Every real-media beat must carry a concrete primary query and an ordered
+    ladder that steps from specific location/subject to broader visual-literal
+    equivalents (see editorial_routing.ensure_query_contract).
+    """
     for index, scene in enumerate(scenes, 1):
+        if scene.get("component") in FULLSCREEN_GRAPHICS or scene.get("media_type") == "graphic":
+            continue
         raw = str(scene.get("media_query") or scene.get("visual_subject") or "").strip()
-        query = normalize_query_text(raw) or "city skyline"
-        tokens = media_tokens(query)
-        abstract = not raw or bool(tokens & ABSTRACT_QUERY_TERMS) or len(tokens) < 2
-        if abstract:
-            narration_tokens = media_tokens(scene.get("sentence", ""), scene.get("title", ""))
-            derived = derive_concrete_query(scene, narration_tokens | tokens)
-            if derived:
-                query = derived
+        query, fallbacks, changed = ensure_query_contract(scene)
+        scene["media_query"] = query
+        scene["fallback_queries"] = fallbacks
+        if changed or raw != query:
             scene["media_query_original"] = raw
             log(
-                f"Scene {index}: media_query '{raw or '(empty)'}' is not camera-literal; "
-                f"auto visual fallback -> '{query}'"
+                f"Scene {index}: query contract '{raw or '(empty)'}' -> "
+                f"'{query}' (+{len(fallbacks)} ordered fallbacks)"
             )
-        fallbacks = scene.get("fallback_queries") or []
-        if isinstance(fallbacks, str):
-            fallbacks = [fallbacks]
-        cleaned = []
-        for item in fallbacks:
-            candidate = normalize_query_text(item)
-            if candidate and candidate not in cleaned:
-                cleaned.append(candidate)
-        scene["fallback_queries"] = cleaned
-        if query:
-            scene["media_query"] = query
     return scenes
 
 
@@ -510,6 +564,7 @@ def scene_query_plan(scene):
     values = [
         scene.get("media_query"),
         *(scene.get("fallback_queries") or []),
+        *plan_fallback_queries(scene),
         *auto_fallback_queries(scene.get("media_query")),
     ]
     for value in values:
@@ -729,7 +784,24 @@ def wikimedia_candidates(query, want_video, limit=CANDIDATES_PER_QUERY):
     return found
 
 
-def score_media_candidate(candidate, scene, query, want_video, used_ids, used_urls, used_titles):
+def scene_country_anchors(scene):
+    """Countries explicitly anchored by the narration/location metadata."""
+    text = " ".join(
+        str(scene.get(key) or "") for key in
+        ("location", "region", "sentence", "title", "media_query")
+    ).lower()
+    anchors = set()
+    for country, terms in COUNTRY_ANCHOR_TERMS.items():
+        if any(term in text for term in terms):
+            anchors.add(country)
+    # Forest City / Johor / Causeway are Malaysian-side anchors.
+    if any(term in text for term in ("forest city", "causeway", "johor")):
+        anchors.add("malaysia")
+    return anchors
+
+
+def score_media_candidate(candidate, scene, query, want_video, used_ids, used_urls,
+                          used_titles, min_width=MIN_HD_WIDTH):
     """Score a candidate before downloading. Returns None to reject it outright."""
     download_url = candidate.get("download_url") or ""
     asset_id = candidate.get("asset_id") or ""
@@ -747,6 +819,8 @@ def score_media_candidate(candidate, scene, query, want_video, used_ids, used_ur
     height = int(candidate.get("height") or 0)
     if width and height and width <= height:
         return None  # landscape-only for a 16:9 canvas
+    if width and height and width < min_width:
+        return None  # below the minimum HD width for a 1080p master
 
     text = f"{candidate.get('title', '')} {candidate.get('metadata', '')}".lower()
     scene_text = " ".join(
@@ -760,7 +834,28 @@ def score_media_candidate(candidate, scene, query, want_video, used_ids, used_ur
 
     if (candidate_tokens & HARD_OFFTOPIC_TOKENS) - scene_tokens:
         return None
+    if (candidate_tokens & ALWAYS_REJECT_TOKENS) - scene_tokens:
+        return None
     if any(phrase in text and phrase not in scene_text for phrase in HARD_OFFTOPIC_PHRASES):
+        return None
+
+    # Anchored-country guard: wrong flags / foreign landmarks are impossible
+    # to justify in a documentary beat about a specific place.
+    scene_anchors = scene_country_anchors(scene)
+    if scene_anchors:
+        for phrase, country in FOREIGN_LANDMARK_PHRASES.items():
+            if phrase in text and country not in scene_anchors and phrase not in scene_text:
+                return None
+        for flag in UNRELATED_FLAGS:
+            if flag in text and flag not in scene_text:
+                return None
+
+    # Generic abstract/crystal/particle loops are only tolerable when the beat
+    # itself is abstract; concrete places and infrastructure reject them.
+    abstract_hits = candidate_tokens & ABSTRACT_MEDIA_TOKENS
+    if abstract_hits and (
+        scene_anchors or (scene_tokens & CONCRETE_QUERY_TOKENS)
+    ):
         return None
 
     score = 0.0
@@ -788,16 +883,10 @@ def score_media_candidate(candidate, scene, query, want_video, used_ids, used_ur
     if not query_overlap and not scene_overlap:
         score -= 22  # subject mismatch: nothing connects the shot to the beat
 
-    abstract_hits = candidate_tokens & ABSTRACT_MEDIA_TOKENS
     if abstract_hits:
         score -= 18 * min(len(abstract_hits), 2)
         if scene_location_tokens:
             score -= 20  # abstract filler over a real place is doubly wrong
-
-    for flag in UNRELATED_FLAGS:
-        if flag in text and flag not in scene_text:
-            score -= 35
-            break
 
     if want_video:
         score += 15 if candidate.get("is_video") else -12
@@ -813,6 +902,88 @@ def score_media_candidate(candidate, scene, query, want_video, used_ids, used_ur
     return score
 
 
+def _image_dimensions(path):
+    """Read PNG/JPEG dimensions without requiring Pillow."""
+    import struct
+
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(32)
+            if head[:8] == b"\x89PNG\r\n\x1a\n":
+                width, height = struct.unpack(">II", head[16:24])
+                return int(width), int(height)
+            if head[:2] == b"\xff\xd8":
+                handle.seek(2)
+                while True:
+                    marker = handle.read(2)
+                    if len(marker) < 2 or marker[0] != 0xFF:
+                        return 0, 0
+                    code = marker[1]
+                    if code in (0xD8, 0x01) or 0xD0 <= code <= 0xD7:
+                        continue
+                    size_raw = handle.read(2)
+                    if len(size_raw) < 2:
+                        return 0, 0
+                    size = int.from_bytes(size_raw, "big")
+                    if 0xC0 <= code <= 0xCF and code not in (0xC4, 0xC8, 0xCC):
+                        data = handle.read(5)
+                        height = int.from_bytes(data[1:3], "big")
+                        width = int.from_bytes(data[3:5], "big")
+                        return int(width), int(height)
+                    handle.seek(size - 2, 1)
+    except Exception:  # noqa: BLE001 - unreadable asset is simply unknown
+        return 0, 0
+    return 0, 0
+
+
+def probe_media_dimensions(path):
+    """Return (width, height) for a local image/video asset, else (0, 0)."""
+    suffix = path.suffix.lower()
+    if suffix in VIDEO_SUFFIXES:
+        try:
+            out = subprocess.run(
+                [
+                    "ffprobe", "-v", "error", "-select_streams", "v:0",
+                    "-show_entries", "stream=width,height",
+                    "-of", "csv=p=0:s=x", str(path),
+                ],
+                capture_output=True, text=True, check=True,
+            ).stdout.strip().splitlines()[0]
+            width, _, height = out.partition("x")
+            return int(width), int(height)
+        except Exception:  # noqa: BLE001 - ffprobe unavailable on this runner
+            return 0, 0
+    return _image_dimensions(path)
+
+
+def local_candidates(query, want_video, limit=CANDIDATES_PER_QUERY):
+    """Turn matching files in project/assets/ into scored media candidates."""
+    if not PROJECT_ASSETS.exists():
+        return []
+    query_tokens = media_tokens(query)
+    found = []
+    for path in sorted(PROJECT_ASSETS.iterdir()):
+        if not path.is_file():
+            continue
+        suffix = path.suffix.lower()
+        if suffix not in IMAGE_SUFFIXES + VIDEO_SUFFIXES:
+            continue
+        is_video = suffix in VIDEO_SUFFIXES
+        if want_video and not is_video:
+            continue
+        if query_tokens and not (media_tokens(path.stem) & query_tokens):
+            continue
+        width, height = probe_media_dimensions(path)
+        found.append(_candidate(
+            "LOCAL ARCHIVE", "Local Archive", "vidrush archive", path.stem,
+            f"{path.stem} local archive {query}", width, height, is_video,
+            f"local_{path.name}", str(path), str(path),
+        ))
+        if len(found) >= limit:
+            break
+    return found
+
+
 def clear_scene_media(index):
     for path in MEDIA_DIR.glob(f"scene_{index:02d}.*"):
         try:
@@ -823,7 +994,15 @@ def clear_scene_media(index):
 
 def download_media_candidate(candidate, index):
     """Fetch the winning candidate and write it as scene_<index> media."""
-    raw, content_type = http_get_bytes(candidate["download_url"])
+    local_source = None
+    if str(candidate.get("provider", "")).upper().startswith("LOCAL"):
+        local_source = Path(candidate["download_url"])
+        if not local_source.is_file():
+            raise RuntimeError(f"local archive asset missing: {local_source}")
+        raw = local_source.read_bytes()
+        content_type = "video/mp4" if local_source.suffix.lower() in VIDEO_SUFFIXES else "image/jpeg"
+    else:
+        raw, content_type = http_get_bytes(candidate["download_url"])
     if len(raw) < 8192:
         raise RuntimeError(f"candidate {candidate['asset_id']} returned {len(raw)} bytes")
     if len(raw) > MAX_DOWNLOAD_BYTES:
@@ -877,9 +1056,9 @@ def download_media_candidate(candidate, index):
 def fetch_media_smart(scenes):
     """Select, score and download media for every real-media scene.
 
-    Gathers the top 6 candidates per query from Pexels, Pixabay and Wikimedia
-    Commons, scores before downloading, retries with fallback_queries and
-    auto-generated camera-literal terms, and never reuses the same asset.
+    Gathers the top 8 candidates per query from Pexels, Pixabay, Wikimedia
+    Commons and the local project/assets/ archive, scores before downloading,
+    retries with the ordered fallback ladder, and never reuses an asset.
     """
     if not scenes:
         raise RuntimeError("No scenes supplied for media fetch")
@@ -902,30 +1081,43 @@ def fetch_media_smart(scenes):
             for term in MOVING_VIDEO_TERMS
         )
         plan = scene_query_plan(scene)
-        ranked = []
-        best_score = float("-inf")
 
-        for attempt, query in enumerate(plan, 1):
-            if attempt > MAX_QUERY_ATTEMPTS:
-                break
-            candidates = []
-            candidates.extend(pexels_candidates(query, want_video))
-            candidates.extend(pixabay_candidates(query, want_video))
-            candidates.extend(wikimedia_candidates(query, want_video))
-            log(f"Scene {index}: scored {len(candidates)} candidates for '{query}'")
-            for candidate in candidates:
-                score = score_media_candidate(
-                    candidate, scene, query, want_video,
-                    used_ids, used_urls, used_titles,
+        def rank_candidates(min_width):
+            ranked_local = []
+            top = float("-inf")
+            for attempt, query in enumerate(plan, 1):
+                if attempt > MAX_QUERY_ATTEMPTS:
+                    break
+                candidates = []
+                candidates.extend(local_candidates(query, want_video))
+                candidates.extend(pexels_candidates(query, want_video))
+                candidates.extend(pixabay_candidates(query, want_video))
+                candidates.extend(wikimedia_candidates(query, want_video))
+                log(
+                    f"Scene {index}: scored {len(candidates)} candidates for '{query}' "
+                    f"(min width {min_width}px)"
                 )
-                if score is None:
-                    continue
-                ranked.append((score, candidate, query))
-                best_score = max(best_score, score)
-            if best_score >= STRONG_MEDIA_SCORE:
-                break
+                for candidate in candidates:
+                    score = score_media_candidate(
+                        candidate, scene, query, want_video,
+                        used_ids, used_urls, used_titles, min_width=min_width,
+                    )
+                    if score is None:
+                        continue
+                    ranked_local.append((score, candidate, query))
+                    top = max(top, score)
+                if top >= STRONG_MEDIA_SCORE:
+                    break
+            ranked_local.sort(key=lambda item: item[0], reverse=True)
+            return ranked_local, top
 
-        ranked.sort(key=lambda item: item[0], reverse=True)
+        ranked, best_score = rank_candidates(MIN_HD_WIDTH)
+        if not ranked:
+            log(
+                f"Scene {index}: no candidate at >= {MIN_HD_WIDTH}px; "
+                f"relaxing to {MIN_HD_FALLBACK_WIDTH}px minimum"
+            )
+            ranked, best_score = rank_candidates(MIN_HD_FALLBACK_WIDTH)
         if not ranked:
             fallback = local_asset(scene, index, scene.get("media_query") or "scene")
             if fallback:
@@ -1127,8 +1319,27 @@ def prepare(api_keys=None):
 
     # Normalize editorial metadata, then enforce the master-template contract.
     scenes = apply_editorial_rules(manifest, scenes)
+
+    # Editorial scene-routing judgment runs BEFORE any media selection: every
+    # narration beat is classified into its visual archetype and the routing
+    # invariants (map coverage, 75/25 media/graphics split, 2 real scenes
+    # between graphics, transition mix, query contract) are enforced here.
+    routing_records = enforce_routing_rules(
+        scenes, manifest.get("fps", FPS), strict=strict_mode_from_env()
+    )
+    beat_counts = {}
+    for record in routing_records:
+        beat_counts[record["beat_type"]] = beat_counts.get(record["beat_type"], 0) + 1
+        log(
+            f"Routing {record['id']}: {record['beat_type']} -> {record['archetype']} "
+            f"({record['confidence']:.2f})"
+        )
+    log(f"Beat mix: {beat_counts}")
+    manifest["beat_routing"] = beat_counts
+
     validate_editorial_pacing(scenes)
     normalize_scene_queries(scenes)
+    manifest["routing_metrics"] = routing_metrics(scenes, manifest.get("fps", FPS))
     manifest["scenes"] = scenes
     manifest.setdefault("bottom_captions", False)
 
@@ -1164,9 +1375,13 @@ def prepare(api_keys=None):
             if still_available(s.get("poster")):
                 real_image = s["poster"]
                 break
+    if real_image and not str(real_image).lower().endswith(IMAGE_SUFFIXES):
+        log(f"Thumbnail still rejected (not a still image): {real_image}")
+        real_image = ""
     if not real_image:
         log("Thumbnail has no still image available; rendering with the graphic fallback")
     thumb["image"] = real_image
+    thumb["image_type"] = "still"
     manifest["thumbnail"] = thumb
     log(f"Thumbnail image set to {real_image or '(none)'}")
 

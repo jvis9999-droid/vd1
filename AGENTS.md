@@ -35,20 +35,39 @@ GoMotion engine (`remotion-template/src/`) — frozen during production except t
 - Thumbnail: cloud-rendered `1280x720` `THUMBNAIL.png` (`BREAKING [LOCATION]` badge, 2-line headline).
 - Audio: `edge-tts` + `-24 dB` dark ambient + `-18 dB` transition SFX mix.
 
+## EDITORIAL SCENE-ROUTING JUDGMENT (beat -> visual archetype, before any media)
+`scripts/editorial_routing.py` classifies **every narration beat before media selection**. `scripts/cloud_pipeline.py prepare` runs `enforce_routing_rules()` first and refuses to render a manifest that breaks the contract.
+
+| Narration beat | Archetype |
+|---|---|
+| Geographic / city / border / island / corridor | `SilhouetteTerritoryMap` (`beacon` or `route`, ~15% of runtime, real vector silhouettes) |
+| Statistics / financial figures / percentages / timelines | `PunchInStatCounter` or `TelemetryCurveAndGauge` |
+| Multi-actor relationships / institutions / deals | `ActorNodeBoard` |
+| Policy contrasts / checklists / multi-factor breakdowns | `SplitChecklistPanel` |
+| Core thesis / chapter pivot | `ThesisStatementCard` (`bottom_captions: false` by default) |
+| Concrete physical action / place / infrastructure / archival evidence | Real media (75% of runtime) + Ken Burns `slowZoom`/`slowPan` or `TranslucentZoneOverlay` |
+
+Enforced invariants (`enforce_routing_rules`, hard failure):
+- Real media >= 75% of runtime; full-screen graphics <= 25% by runtime **and** by scene count.
+- Map runtime 8-22% of runtime (target ~15%); a geographic beat may not render as a generic stock clip.
+- Never two full-screen graphics back-to-back: at least **2 real-media scenes** between infographics.
+- 4-6s cut rhythm (hard rail 2-8s); transition mix **70% snap / 20% cross-dissolve / 10% directional wipe**.
+- Every real-media beat carries a camera-literal `media_query` **plus 2–3 ordered `fallback_queries`**.
+`GOMOTION_ROUTING_STRICT=1` promotes archetype-drift warnings (a map beat rendered as stock footage, a physical beat rendered as a full-screen card) into hard failures.
+
 ## Monetization-Safe Media, Camera-Literal Queries & Video Quota (mandatory for every fetch)
 - License filter: only Pexels API, Pixabay API, or Wikimedia Commons where license is `Public domain`, `CC0`, `CC-BY-3.0`, or `CC-BY-4.0`. Reject `CC-BY-SA`, `NC`, `ND`, `All Rights Reserved`, and watermarked stock domains.
 - Attribution: every selected asset must record license + author + source URL; `scripts/cloud_pipeline.py` writes `ATTRIBUTION.txt` (repo root and `out/`) and the cloud run publishes it as an artifact.
 - **Camera-literal query rule:** every `media_query` in `project/manifest.json` must name a concrete, filmable subject/location (`"kuala lumpur government building"`, `"modern waterfront apartment towers"`, `"johor coastline aerial"`), never an abstract concept (`"policy uncertainty"`, `"market sentiment"`, `"business-model flaw"`). 2–3 concrete nouns only; never full sentences.
-- Optional per-scene `fallback_queries` (ordered list of cleaner visual terms). The pipeline also auto-generates camera-literal fallbacks when the primary query is abstract or scores poorly.
-- Multi-candidate scoring (`fetch_media_smart` in `scripts/cloud_pipeline.py`): top 6 candidates per query from all three providers, scored **before** download.
-  - Landscape only (`width > height`) for the 16:9 canvas — portrait/vertical assets are rejected.
-  - Subject matching against narration, `visual_subject`, `location`/`region` and query terms; series locations (Johor / Malaysia / Singapore / Forest City / Causeway) boosted.
-  - Hard rejects: space/NASA/astronaut/Mars, moon-landing/rocket-launch, anime/cartoon, unrelated national flags, watermarked domains.
-  - Penalties for abstract/stock-loop filler (`abstract`, `particles`, `bokeh`, `gradient`, `confetti`, wireframe/neon), low resolution, unknown dimensions.
-  - Duplicate guard: an asset id, download URL or long title can never repeat within one video; the previous-scene clip is always excluded.
-  - Below-threshold scores trigger `fallback_queries` + auto-generated simpler terms; the closest match is used only as a logged last resort so no scene goes blank.
+- **Mandatory per-scene `fallback_queries`:** every real-media scene carries 2–3 ordered fallbacks stepping from specific location + subject to broader visual-literal equivalents (e.g. `"kuala lumpur parliament building exterior"` → `"government building exterior"` → `"city skyline aerial"`). `ensure_query_contract` rewrites abstract primaries and fills the ladder automatically; `validate_routing` fails the render if a real-media beat has fewer than 2 usable fallbacks.
+- Multi-candidate scoring (`fetch_media_smart` in `scripts/cloud_pipeline.py`): the **top 8 candidates per query** from Pexels, Pixabay and Wikimedia Commons **plus matching `project/assets/` local-archive files**, scored **before** download.
+  - Landscape only (`width > height`) for the 16:9 canvas — portrait/square assets are rejected.
+  - Minimum HD width `1280px` (documented relaxed tier `960px` only when no HD candidate exists), plus subject matching against narration, `visual_subject`, `location`/`region` and query terms; series locations (Johor / Malaysia / Singapore / Forest City / Causeway) boosted.
+  - Hard rejects: space/NASA/astronaut/Mars, moon-landing/rocket-launch, anime/cartoon, watermarked domains, **wrong-country flags and foreign landmarks when a country/city is anchored** (Eiffel Tower, Big Ben, Statue of Liberty, Burj Khalifa, Tokyo Tower …), and **generic abstract/crystal/particle loops on concrete place or infrastructure beats**.
+  - Hard duplicate guard: an asset id, download URL or long title can never repeat **anywhere in the episode**; the previous-scene clip is always excluded.
+  - Below-threshold scores trigger the ordered `fallback_queries` ladder + auto-generated camera-literal terms; the closest match is used only as a logged last resort so no scene goes blank.
 - Video Quota (45%+ .mp4): every `"type": "broll"` scene MUST download an actual `.mp4`/`.webm` video from Pexels/Pixabay/Wikimedia Video, transcoded to H.264 30fps with a `_poster.jpg`.
-- Thumbnail safeguard: `thumbnail.image` must resolve to an existing still (`.jpg/.jpeg/.png/.webp`) — never a video path (Remotion `<Img>` cannot load `.mp4`).
+- Thumbnail safeguard: `thumbnail.image` must resolve to an existing verified still (`.jpg/.jpeg/.png/.webp`) or an extracted video `*_poster.jpg` — **never a video path** (Remotion `<Img>` cannot load `.mp4`). `prepare()` re-validates the suffix and clears anything that is not a still.
 
 ## AUDIO SWITCHER (3-mode) — `scripts/build_audio.py`
 Set `"audio_engine"` in `project/manifest.json`:
@@ -74,11 +93,11 @@ Every render compresses `project/manifest.json` to `manifest_gz_b64` and dispatc
    ```
    Use `-f quality=1080p` for the full 1080p / 30 fps render.
 3. **Watch** via a single **blocking** `gh run watch <run_id> --exit-status` (15-minute shell timeout) until completion — never open GitHub in a browser, never poll in a loop.
-4. **Download** artifacts to `./out/`:
+4. **Download** every QA artifact to `./out/`:
    ```
-   gh run download <run_id> -n DRAFT_360p -D ./out
-   gh run download <run_id> -n qa_grid -D ./out
+   gh run download <run_id> -n DRAFT_360p -n qa_grid -n THUMBNAIL -n ATTRIBUTION -D ./out
    ```
+   This writes `DRAFT_360p.mp4`, `qa_grid.jpg`, `THUMBNAIL.png` and `ATTRIBUTION.txt` into `./out/`.
 5. **Delete the remote artifact** immediately via `gh api` so storage stays at 0 MB:
    ```
    # list artifact IDs
@@ -107,19 +126,29 @@ This keeps the entire trigger → watch → download → delete loop inside Open
 - Save a complete `project/manifest_template.json` demonstrating all 7 archetypes (including `beacon` and `route` maps + `ActorNodeBoard`).
 - Future episodes ONLY edit `project/manifest.json`; `remotion-template/` is the frozen engine.
 
-## Self-Audit Loop on qa_grid.jpg (mandatory, self-correcting QA)
-After **every** 360p render finishes and `qa_grid.jpg` is downloaded into `./out/`, automatically:
-1. Inspect the whole `qa_grid.jpg` using vision (open it in the Review pane) and audit **every panel** — not a sample — against its scene narration.
-2. Identify any scene panel that looks off-topic, mismatched, or visually weak (e.g., space/astronauts for coastal reclamation, unrelated landmarks or statues, wrong-city skylines, abstract/stock-loop filler, blank/black frames, portrait video in a 16:9 scene, repeated clip across scenes).
-3. Update only those scenes in `project/manifest.json`: replace the `media_query` with cleaner camera-literal 2–3 noun terms (topic + location) and/or add a `fallback_queries` list of alternatives.
-4. Re-trigger the 360p draft (the cloud `prepare` step re-fetches media through multi-candidate scoring), then download and re-inspect the new `qa_grid.jpg`.
-5. Loop up to 3 times. **Never promote a beat to 1080p until the 360p `qa_grid.jpg` passes** (no off-topic, repetitive or blank panels).
-6. Only then is `final` / `render 1080p` allowed.
+## AUTONOMOUS 360p -> qa_grid.jpg VISION SELF-AUDIT LOOP (never manual re-prompting)
+`scripts/qa_self_audit.py` owns the whole loop; every render stays 100% on GitHub Actions.
+
+```
+python scripts/qa_self_audit.py check        # free local query-contract pre-pass (no render)
+python scripts/qa_self_audit.py run          # dispatch 360p -> watch -> download -> delete -> vision audit -> auto-repair (max 3 passes)
+python scripts/qa_self_audit.py audit --grid out/qa_grid.jpg   # audit an existing grid only
+python scripts/qa_self_audit.py promote      # gated 1080p render (refused unless the last 360p audit was clean)
+```
+
+Each pass MUST:
+1. Dispatch `render.yml` 360p with `manifest_gz_b64` (gzip + base64 via `gh api ... /dispatches`, never committed, never printed).
+2. Block on a single `gh run watch <run_id> --exit-status` (no polling loops).
+3. Download `DRAFT_360p.mp4`, `qa_grid.jpg`, `THUMBNAIL.png`, `ATTRIBUTION.txt` into `./out/`, then **delete every remote Actions artifact** (`gh api -X DELETE .../actions/artifacts/<id>`) so storage stays ~0 MB, far below the 500 MB cap.
+4. Inspect **every panel** of `./out/qa_grid.jpg` against its narration with a vision-capable model (Gemini 2.5 Flash). Grid labels `S0..Sn` map to scenes `1..n`.
+5. Flag wrong-country flags/landmarks, abstract filler on concrete beats, blank frames and subject mismatches; rewrite **only** those scenes' `media_query` / `fallback_queries` (2–3 ordered fallbacks, camera-literal) in `project/manifest.json`.
+6. Re-run the 360p draft. Stop at 3 passes; state is persisted in `build/qa_audit_state.json`.
+7. **Never promote to 1080p until a 360p `qa_grid.jpg` pass is clean** with zero mismatched panels; `qa_self_audit.py promote` enforces this gate.
 
 ## Zero-App-Switching Commands (OpenCode)
-- `approve` (draft): compress `project/manifest.json` → `gh workflow run render.yml -f manifest_gz_b64="$(gzip -c project/manifest.json | base64 -w0)" -f quality=360p`, then block on `gh run watch <run_id> --exit-status`, then download `DRAFT_360p` + `qa_grid` to `./out/` and delete the remote artifact via `gh api`. Then run the self-audit loop on `qa_grid.jpg`.
-- `final`: same as `approve` but `-f quality=1080p`, then download to `./out/`.
-- `render 1080p`: `gh workflow run render.yml -f manifest_gz_b64="$(gzip -c project/manifest.json | base64 -w0)" -f quality=1080p`, block on `gh run watch <run_id> --exit-status`, download via `gh run download` / `fetch_artifacts.py`, delete artifact via `gh api`.
+- `approve` (draft): `python scripts/qa_self_audit.py run` — dispatch 360p, block on `gh run watch`, download `DRAFT_360p` + `qa_grid` + `THUMBNAIL` + `ATTRIBUTION` to `./out/`, delete remote artifacts, then run the vision self-audit and auto-repair loop (up to 3 passes).
+- `final` / `render 1080p`: `python scripts/qa_self_audit.py promote` — refused unless the last 360p `qa_grid.jpg` audit was clean; otherwise identical watch → download → delete flow with `quality=1080p`.
+- Raw fallback (only if the script is unavailable): `gh workflow run render.yml -f manifest_gz_b64="$(gzip -c project/manifest.json | base64 -w0)" -f quality=360p`, block on `gh run watch <run_id> --exit-status`, download all four artifacts, delete them via `gh api`, and run the audit loop before any 1080p promotion.
 
 ## Git credentials (avoid the account-selector popup)
 - `GITHUB_TOKEN` is **not** in `.env`; it comes from Git Credential Manager. To stop Windows Git Credential Manager popups on push:
