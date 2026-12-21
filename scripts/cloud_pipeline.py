@@ -13,6 +13,7 @@ import json
 import mimetypes
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -1057,6 +1058,31 @@ def pre_scale_video(video_path, width, height):
     return video_path
 
 
+def _placeholder_poster(destination, index):
+    """Generate a clean placeholder poster image when ffmpeg cannot extract a
+    frame from the clip (short/corrupt source). Returns the poster path on
+    success, None on failure."""
+    try:
+        label = str(index)
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-f", "lavfi",
+                "-i", "color=c=0B0E14:640x360:d=1",
+                "-vf",
+                "drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:"
+                f"fontcolor=FACC15:fontsize=40:x=(w-text_w)/2:y=(h-text_h)/2:text='SCENE {label}':"
+                "borderw=4:bordercolor=000000",
+                "-frames:v", "1", "-q:v", "2", str(destination),
+                "-hide_banner", "-loglevel", "error",
+            ],
+            check=True, capture_output=True,
+        )
+        return destination if destination.exists() else None
+    except Exception as exc:
+        log(f"Placeholder poster generation failed for scene {index} ({exc})")
+        return None
+
+
 def download_media_candidate(candidate, index):
     """Fetch the winning candidate and write it as scene_<index> media."""
     local_source = None
@@ -1090,13 +1116,20 @@ def download_media_candidate(candidate, index):
                 raise RuntimeError(f"could not transcode {destination.name} to H.264 MP4")
             destination.unlink(missing_ok=True)
             destination = mp4
-        poster = write_poster(destination, MEDIA_DIR / f"scene_{index:02d}_poster.jpg")
+        poster_path = MEDIA_DIR / f"scene_{index:02d}_poster.jpg"
+        poster = write_poster(destination, poster_path)
         # Pre-scale stock clip to the target canvas size so Remotion renders at
         # native resolution (no per-frame rescale cost during the render).
         destination = pre_scale_video(destination, CANVAS_WIDTH, CANVAS_HEIGHT)
         # Re-generate poster after scaling so it matches the final frame size.
         if destination.suffix.lower() == ".mp4":
-            poster = write_poster(destination, MEDIA_DIR / f"scene_{index:02d}_poster.jpg")
+            poster = write_poster(destination, poster_path)
+        # Fallback: if ffmpeg could not extract a poster frame (e.g. a very
+        # short or otherwise problematic clip), render a clean placeholder
+        # poster so every real-media scene still has a thumbnail for QA.
+        if not poster:
+            fallback = _placeholder_poster(poster_path, index)
+            poster = fallback if fallback.exists() else None
         asset = {
             "media": f"media/{destination.name}",
             "media_type": "video",
@@ -1115,6 +1148,10 @@ def download_media_candidate(candidate, index):
             "media_source": candidate["media_source"],
             "asset_id": candidate["asset_id"],
         }
+        # For still-image scenes, use the photo itself as the QA poster thumbnail
+        poster = MEDIA_DIR / f"scene_{index:02d}_poster.jpg"
+        shutil.copy2(destination, poster)
+        asset["poster"] = f"media/{poster.name}"
 
     asset.update({
         "media_license": candidate.get("license", ""),
