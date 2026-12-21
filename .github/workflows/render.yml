@@ -88,8 +88,15 @@ jobs:
         run: |
           set +x
           mkdir -p project
-          printf '%s' "$MANIFEST_GZ_B64" | base64 -d | gzip -d > project/manifest.json
-          echo "decoded project/manifest.json ($(wc -c < project/manifest.json) bytes)"
+          # For workflow_dispatch runs, decode the gzipped manifest input.
+          # For push/scheduled runs (no manifest_gz_b64 input), keep the
+          # already-committed project/manifest.json untouched.
+          if [ -n "$MANIFEST_GZ_B64" ]; then
+            printf '%s' "$MANIFEST_GZ_B64" | base64 -d | gzip -d > project/manifest.json
+            echo "decoded project/manifest.json ($(wc -c < project/manifest.json) bytes)"
+          else
+            echo "no manifest_gz_b64 input; keeping committed project/manifest.json"
+          fi
 
       - name: Set render settings by quality
         id: set-quality
@@ -202,8 +209,15 @@ jobs:
         run: |
           set +x
           mkdir -p project
-          printf '%s' "$MANIFEST_GZ_B64" | base64 -d | gzip -d > project/manifest.json
-          echo "decoded project/manifest.json ($(wc -c < project/manifest.json) bytes)"
+          # For workflow_dispatch runs, decode the gzipped manifest input.
+          # For push/scheduled runs (no manifest_gz_b64 input), keep the
+          # already-committed project/manifest.json untouched.
+          if [ -n "$MANIFEST_GZ_B64" ]; then
+            printf '%s' "$MANIFEST_GZ_B64" | base64 -d | gzip -d > project/manifest.json
+            echo "decoded project/manifest.json ($(wc -c < project/manifest.json) bytes)"
+          else
+            echo "no manifest_gz_b64 input; keeping committed project/manifest.json"
+          fi
 
       - name: Set render settings by quality
         shell: bash
@@ -359,8 +373,15 @@ jobs:
         run: |
           set +x
           mkdir -p project
-          printf '%s' "$MANIFEST_GZ_B64" | base64 -d | gzip -d > project/manifest.json
-          echo "decoded project/manifest.json ($(wc -c < project/manifest.json) bytes)"
+          # For workflow_dispatch runs, decode the gzipped manifest input.
+          # For push/scheduled runs (no manifest_gz_b64 input), keep the
+          # already-committed project/manifest.json untouched.
+          if [ -n "$MANIFEST_GZ_B64" ]; then
+            printf '%s' "$MANIFEST_GZ_B64" | base64 -d | gzip -d > project/manifest.json
+            echo "decoded project/manifest.json ($(wc -c < project/manifest.json) bytes)"
+          else
+            echo "no manifest_gz_b64 input; keeping committed project/manifest.json"
+          fi
 
       - name: Set render settings by quality
         shell: bash
