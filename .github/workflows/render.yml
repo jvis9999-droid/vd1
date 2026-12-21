@@ -297,10 +297,12 @@ jobs:
           START=$(echo "$RANGE" | cut -d' ' -f1)
           END=$(echo "$RANGE" | cut -d' ' -f2)
           echo "Rendering chunk ${{ matrix.chunk }}: frames $START-$END"
-          ./node_modules/.bin/remotion render "src/render_entry_${TS}.ts" MainDoc build/chunk_${{ matrix.chunk }}.mp4 \
+          # Remotion CLI requires an extension-less output directory (not a .mp4 path)
+          ./node_modules/.bin/remotion render "src/render_entry_${TS}.ts" MainDoc build/chunk_${{ matrix.chunk }} \
             --props ../build/synced_manifest.json \
             --width $WIDTH --height $HEIGHT --fps $FPS --scale=$SCALE --crf=$CRF --x264-preset=$PRESET \
             --frames $START $END --concurrency=2 --timeout=120000
+          mv build/chunk_${{ matrix.chunk }}/chunk_${{ matrix.chunk }}.mp4 build/chunk_${{ matrix.chunk }}.mp4 2>/dev/null || true
         env:
           RENDER_MODE: ${{ needs.prepare.outputs.quality }}
           REMOTION_PUPPETEER_TIMEOUT: 120000
@@ -389,14 +391,17 @@ jobs:
           for i in 0 1 2 3; do
             gh run download ${{ github.run_id }} -n chunk-$i -D build/ 2>/dev/null || true
           done
-          ls -la build/chunk_*.mp4
+          ls -la build/chunk_*.mp4 2>/dev/null || true
+          ls -la build/ 2>/dev/null || true
 
       - name: Stitch chunks into final video
         run: |
           mkdir -p output
           > build/chunks.txt
           for i in 0 1 2 3; do
-            if [ -f build/chunk_$i.mp4 ]; then
+            if [ -f build/chunk_$i/chunk_$i.mp4 ]; then
+              echo "file 'build/chunk_$i/chunk_$i.mp4'" >> build/chunks.txt
+            elif [ -f build/chunk_$i.mp4 ]; then
               echo "file 'build/chunk_$i.mp4'" >> build/chunks.txt
             fi
           done
