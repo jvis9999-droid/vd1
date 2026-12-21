@@ -15,9 +15,11 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from editorial_routing import (
@@ -83,6 +85,9 @@ REAL_MEDIA_COMPONENTS = {
 }
 MIN_REAL_SCENES_BETWEEN_GRAPHICS = 2
 TTS_PRONUNCIATION_MAP = {"ghost": "gohst", "instant": "in-stunt"}
+
+# Guard shared download/dedup state when scenes are fetched in parallel.
+_DOWNLOAD_LOCK = threading.Lock()
 
 
 def log(msg):
@@ -588,8 +593,12 @@ def scene_query_plan(scene):
     return plan or ["city skyline"]
 
 
-def http_get_bytes(url, timeout=180):
-    """Download raw media bytes with a browser UA and one retry."""
+def http_get_bytes(url, timeout=25):
+    """Download raw media bytes with a browser UA and one retry.
+
+    Enforces a 25s per-request timeout so a stalled host can't block the
+    6-worker parallel download pool.
+    """
     last_error = None
     for _ in range(2):
         request = urllib.request.Request(
@@ -1115,101 +1124,102 @@ def download_media_candidate(candidate, index):
     return asset
 
 
-def fetch_media_smart(scenes):
-    """Select, score and download media for every real-media scene.
+def fetch_one_scene(index, scene, used_ids, used_urls, used_titles):
+    """Select + download media for a single scene (runs inside one pool worker).
 
-    Gathers the top 8 candidates per query from Pexels, Pixabay, Wikimedia
-    Commons and the local project/assets/ archive, scores before downloading,
-    retries with the ordered fallback ladder, and never reuses an asset.
+    Returns (index, scene) with media fields populated, or raises on failure.
+    Dedup state is mutated under _DOWNLOAD_LOCK so parallel workers never
+    reuse the same asset.
     """
-    if not scenes:
-        raise RuntimeError("No scenes supplied for media fetch")
-    MEDIA_DIR.mkdir(parents=True, exist_ok=True)
-    used_ids, used_urls, used_titles = set(), set(), set()
+    if scene.get("component") in FULLSCREEN_GRAPHICS or scene.get("media_type") == "graphic":
+        scene["media"] = ""
+        scene["media_type"] = "graphic"
+        scene["media_source"] = "ORIGINAL VECTOR / STUDIO"
+        return index, scene
 
-    for index, scene in enumerate(scenes, 1):
-        if scene.get("component") in FULLSCREEN_GRAPHICS or scene.get("media_type") == "graphic":
-            scene["media"] = ""
-            scene["media_type"] = "graphic"
-            scene["media_source"] = "ORIGINAL VECTOR / STUDIO"
-            continue
+    requested_video = (
+        scene.get("media_kind") == "video"
+        or scene.get("media_type") in ("video", "broll")
+    )
+    want_video = requested_video or any(
+        term in str(scene.get("media_query") or "").lower()
+        for term in MOVING_VIDEO_TERMS
+    )
+    plan = scene_query_plan(scene)
 
-        requested_video = (
-            scene.get("media_kind") == "video"
-            or scene.get("media_type") in ("video", "broll")
-        )
-        want_video = requested_video or any(
-            term in str(scene.get("media_query") or "").lower()
-            for term in MOVING_VIDEO_TERMS
-        )
-        plan = scene_query_plan(scene)
-
-        def rank_candidates(min_width):
-            ranked_local = []
-            top = float("-inf")
-            for attempt, query in enumerate(plan, 1):
-                if attempt > MAX_QUERY_ATTEMPTS:
-                    break
-                candidates = []
-                candidates.extend(local_candidates(query, want_video))
-                candidates.extend(pexels_candidates(query, want_video))
-                candidates.extend(pixabay_candidates(query, want_video))
-                candidates.extend(wikimedia_candidates(query, want_video))
-                log(
-                    f"Scene {index}: scored {len(candidates)} candidates for '{query}' "
-                    f"(min width {min_width}px)"
-                )
-                for candidate in candidates:
-                    score = score_media_candidate(
-                        candidate, scene, query, want_video,
-                        used_ids, used_urls, used_titles, min_width=min_width,
-                    )
-                    if score is None:
-                        continue
-                    ranked_local.append((score, candidate, query))
-                    top = max(top, score)
-                if top >= STRONG_MEDIA_SCORE:
-                    break
-            ranked_local.sort(key=lambda item: item[0], reverse=True)
-            return ranked_local, top
-
-        ranked, best_score = rank_candidates(MIN_HD_WIDTH)
-        if not ranked:
+    def rank_candidates(min_width):
+        ranked_local = []
+        top = float("-inf")
+        for attempt, query in enumerate(plan, 1):
+            if attempt > MAX_QUERY_ATTEMPTS:
+                break
+            candidates = []
+            candidates.extend(local_candidates(query, want_video))
+            candidates.extend(pexels_candidates(query, want_video))
+            candidates.extend(pixabay_candidates(query, want_video))
+            candidates.extend(wikimedia_candidates(query, want_video))
             log(
-                f"Scene {index}: no candidate at >= {MIN_HD_WIDTH}px; "
-                f"relaxing to {MIN_HD_FALLBACK_WIDTH}px minimum"
+                f"Scene {index}: scored {len(candidates)} candidates for '{query}' "
+                f"(min width {min_width}px)"
             )
-            ranked, best_score = rank_candidates(MIN_HD_FALLBACK_WIDTH)
-        if not ranked:
-            fallback = local_asset(scene, index, scene.get("media_query") or "scene")
-            if fallback:
-                scene.update(fallback)
-                scene["media_query_used"] = "local archive"
-                used_ids.add(fallback.get("asset_id", ""))
-                log(f"Scene {index}: local archive fallback for '{scene.get('media_query')}'")
-                continue
-            raise RuntimeError(
-                f"No licensed landscape media found for scene {scene.get('id', index)} "
-                f"(queries: {', '.join(plan)})"
-            )
-
-        best, best_query, asset = None, "", None
-        for score, candidate, query in ranked[:5]:
-            if score < MIN_MEDIA_SCORE:
-                log(
-                    f"Scene {index}: best candidate scored {score:.1f} "
-                    f"(< {MIN_MEDIA_SCORE}); using the closest match from '{query}'"
+            with _DOWNLOAD_LOCK:
+                snapshot_ids, snapshot_urls, snapshot_titles = (
+                    set(used_ids), set(used_urls), set(used_titles)
                 )
-            try:
-                asset = download_media_candidate(candidate, index)
-            except Exception as exc:  # noqa: BLE001 - try the next ranked candidate
-                log(f"Scene {index}: download failed ({exc}); trying next candidate")
-                continue
-            best, best_query, best_score = candidate, query, score
-            break
-        if not asset or not best:
-            raise RuntimeError(f"Could not download licensed media for scene {index}")
+            for candidate in candidates:
+                score = score_media_candidate(
+                    candidate, scene, query, want_video,
+                    snapshot_ids, snapshot_urls, snapshot_titles,
+                    min_width=min_width,
+                )
+                if score is None:
+                    continue
+                ranked_local.append((score, candidate, query))
+                top = max(top, score)
+            if top >= STRONG_MEDIA_SCORE:
+                break
+        ranked_local.sort(key=lambda item: item[0], reverse=True)
+        return ranked_local, top
 
+    ranked, best_score = rank_candidates(MIN_HD_WIDTH)
+    if not ranked:
+        log(
+            f"Scene {index}: no candidate at >= {MIN_HD_WIDTH}px; "
+            f"relaxing to {MIN_HD_FALLBACK_WIDTH}px minimum"
+        )
+        ranked, best_score = rank_candidates(MIN_HD_FALLBACK_WIDTH)
+    if not ranked:
+        fallback = local_asset(scene, index, scene.get("media_query") or "scene")
+        if fallback:
+            with _DOWNLOAD_LOCK:
+                scene.update(fallback)
+                used_ids.add(fallback.get("asset_id", ""))
+            scene["media_query_used"] = "local archive"
+            log(f"Scene {index}: local archive fallback for '{scene.get('media_query')}'")
+            return index, scene
+        raise RuntimeError(
+            f"No licensed landscape media found for scene {scene.get('id', index)} "
+            f"(queries: {', '.join(plan)})"
+        )
+
+    best, best_query, asset = None, "", None
+    for score, candidate, query in ranked[:5]:
+        if score < MIN_MEDIA_SCORE:
+            log(
+                f"Scene {index}: best candidate scored {score:.1f} "
+                f"(< {MIN_MEDIA_SCORE}); using the closest match from '{query}'"
+            )
+        try:
+            asset = download_media_candidate(candidate, index)
+        except Exception as exc:  # noqa: BLE001 - try the next ranked candidate
+            log(f"Scene {index}: download failed ({exc}); trying next candidate")
+            continue
+        best, best_query, best_score = candidate, query, score
+        break
+    if not asset or not best:
+        raise RuntimeError(f"Could not download licensed media for scene {index}")
+
+    with _DOWNLOAD_LOCK:
         asset["media_query_used"] = best_query
         asset["media_score"] = round(best_score, 1)
         scene.update(asset)
@@ -1220,11 +1230,58 @@ def fetch_media_smart(scenes):
         title_key = re.sub(r"[^a-z0-9]+", " ", str(best.get("title") or "").lower()).strip()
         if title_key:
             used_titles.add(title_key)
-        log(
-            f"Scene {index}: {asset['media_type']} score={best_score:.1f} "
-            f"query='{best_query}' -> {asset['media']} ({asset['media_source']})"
+    log(
+        f"Scene {index}: {asset['media_type']} score={best_score:.1f} "
+        f"query='{best_query}' -> {asset['media']} ({asset['media_source']})"
+    )
+    return index, scene
+
+
+def fetch_media_smart(scenes):
+    """Select, score and download media for every real-media scene.
+
+    Gathers the top 8 candidates per query from Pexels, Pixabay, Wikimedia
+    Commons and the local project/assets/ archive, scores before downloading,
+    retries with the ordered fallback ladder, and never reuses an asset.
+
+    Downloads run in a 6-worker thread pool with a 25s per-request timeout so
+    stalled hosts cannot block the pipeline. Each downloaded stock clip is
+    pre-scaled to the target canvas resolution (640x360 draft / 1920x1080
+    final) via -preset ultrafast in download_media_candidate -> pre_scale_video.
+    """
+    if not scenes:
+        raise RuntimeError("No scenes supplied for media fetch")
+    MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+    used_ids, used_urls, used_titles = set(), set(), set()
+
+    real_media_scenes = [
+        (index, scene) for index, scene in enumerate(scenes, 1)
+        if not (
+            scene.get("component") in FULLSCREEN_GRAPHICS
+            or scene.get("media_type") == "graphic"
         )
-        time.sleep(0.2)
+    ]
+    if not real_media_scenes:
+        return
+
+    results = {}
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futures = {
+            pool.submit(fetch_one_scene, index, scene, used_ids, used_urls, used_titles): index
+            for index, scene in real_media_scenes
+        }
+        for future in as_completed(futures):
+            index = futures[future]
+            try:
+                _, updated_scene = future.result()
+                results[index] = updated_scene
+            except Exception as exc:
+                log(f"Scene {index}: media fetch failed ({exc})")
+                raise
+
+    for index, scene in enumerate(scenes, 1):
+        if index in results:
+            scenes[index - 1] = results[index]
 
 
 def write_attribution(scenes):

@@ -14,14 +14,54 @@
 - `project/manifest.json` is gitignored and untracked (kept private). It is passed to the cloud run as a gzip+base64 `manifest_gz_b64` dispatch input — never committed, never in public history.
 - The remotion engine (`remotion-template/`) is treated as a frozen, finished engine — no `.tsx` edits during production.
 
-## STRICT RULE 3 — 360p DRAFT → 1080p FINAL
-- `workflow_dispatch` accepts `manifest_gz_b64` (gzip-compressed + base64-encoded `project/manifest.json`) and `quality` (`360p` 15fps default, or `1080p` 30fps).
-- Default **360p draft (`--width 640 --height 360 --fps 15 --crf=30`)** in a **single runner job**, outputting `DRAFT_360p.mp4` + `qa_grid.jpg`. This minimizes GitHub Actions runner minutes permanently.
-- Full **1080p / 30 fps (`--width 1920 --height 1080 --fps 30 --crf=18`)** via `-f quality=1080p`.
+## STRICT RULE 3 — 3-STAGE CLOUD RENDER (PREPARE → RENDER → MERGE)
+
+All rendering is 100% cloud via GitHub Actions (`.github/workflows/render.yml`), split into **three mandatory stages** — never a single runner doing everything:
+
+- **`prepare` (1 runner):** `npm ci`, TTS audio generation, and media prep run **once**, then upload a single `prepared-bundle` artifact (`public/` with synced manifest + media + assets).
+- **`render` (2-worker matrix: chunks `[0, 1]`):** each worker downloads the prepared bundle and renders its `--frames` slice in parallel (`--concurrency=2`), uploading `chunk-0..1.mp4`. Kept at 2 workers so 8 concurrent repos stay under GitHub's 20-job concurrency limit.
+- **`merge` (1 runner, runs after render):** stitches `chunk_*.mp4` via `ffmpeg -f concat -c copy`, muxes narration audio, generates `qa_grid.jpg` from the `_poster.jpg` thumbnails, and uploads `DRAFT_360p` / `DRAFT_1080p`, `qa_grid`, `THUMBNAIL`, `ATTRIBUTION` with `retention-days: 7`.
+
+Rendering controls (`workflow_dispatch` input `quality`, default `360p`):
+- Default **360p draft** (`--width 640 --height 360 --fps 15 --crf=30 --preset=ultrafast`) — `DRAFT_360p.mp4` + `qa_grid.jpg`.
+- Full **1080p / 30 fps** (`--width 1920 --height 1080 --fps 30 --crf=18 --preset=slow`) via `-f quality=1080p` — `DRAFT_1080p.mp4`.
 - `concurrency: { group: render-${{ github.ref }}, cancel-in-progress: true }` — any superseded run cancels immediately.
-- `actions/upload-artifact` uses `retention-days: 1` to avoid the 500 MB storage cap.
-- `actions/cache` restores `~/.npm`, Remotion/Playwright browser cache, and `pip` so builds start in ~20 seconds.
-- `./out/` and `reference/` are gitignored — downloaded artifacts are never pushed back to GitHub.
+- `actions/cache@v4` restores `~/.npm` and Remotion's Chromium binary (`~/.cache/puppeteer`, `~/.cache/remotion`) keyed on `package-lock.json`, so builds start in ~20 seconds.
+- `actions/upload-artifact` uses `retention-days: 7` on all uploads; remote artifacts are deleted after download to keep Actions storage ~0 MB.
+- The manifest is decoded **in memory with `set +x`** (never printed in public logs) and never stored in git.
+
+**Never revert to single-runner or duplicate-setup workflows:** every render must use the prepare → render(2) → merge split. `./out/` and `reference/` are gitignored — downloaded artifacts are never pushed back to GitHub.
+
+## STRICT RULE 4 — MANDATORY WATCH, DOWNLOAD & CLICKABLE LINKS (every render)
+
+Whenever you dispatch a GitHub Actions render, you MUST:
+
+1. **Wait for completion:** run a single blocking `gh run watch <run-id> --exit-status` (15-minute shell timeout) — never open GitHub in a browser, never poll in a loop.
+2. **Download all artifacts:** `gh run download <run-id> -D ./out/ --clobber` into `./out/`.
+3. **Print clickable links** for `DRAFT_360p.mp4` (or `FINAL_1080p.mp4`) and `qa_grid.jpg` as markdown:
+   - `[DRAFT_360p.mp4](file:///D:/vidrush%20documentary/out/DRAFT_360p.mp4)`
+   - `[qa_grid.jpg](file:///D:/vidrush%20documentary/out/qa_grid.jpg)`
+4. **Delete remote artifacts** immediately after download via `gh api -X DELETE /repos/jvis9999-droid/vd1/actions/artifacts/<artifact_id>` so Actions storage stays ~0 MB.
+
+This keeps the entire trigger → watch → download → link → delete loop inside OpenCode, one blocking `gh run watch` at a time.
+
+## EPISODE SUBFOLDERS — `project/<episode-name>/`
+
+Each episode lives in its own folder under `project/` and is fully self-contained:
+
+```
+project/<episode-name>/
+  script.txt        # source narration (one paragraph per scene beat)
+  manifest.json     # episode single source of truth (scenes, audio_engine, tts_voice/rate/pitch, theme, …)
+  out/              # generated audio + renders (gitignored): voiceover_preview.mp3, per-scene *.mp3/*.vtt
+```
+
+- `project/manifest.json` (legacy root-level) is kept for backward compatibility only. New episodes use `project/<episode-name>/manifest.json`.
+- `scripts/build_audio.py` accepts `--episode <name>` to target `project/<name>/manifest.json` and write per-scene audio + VTT into `project/<name>/out/`, plus a merged `project/<name>/out/voiceover_preview.mp3`. Without `--episode` it falls back to the legacy `project/manifest.json` + `public/assets/` layout.
+- Set `audio_engine`, `tts_voice`, `tts_rate`, `tts_pitch` in the episode `manifest.json` (edge-tts default: `en-US-AndrewMultilingualNeural`, `rate="+2%"`, `pitch="+0Hz"`).
+- `build_audio.py` updates the episode manifest with `scenes[].audioFile`, cumulative `startFrame`, `durationInFrames` (from ffprobe), `totalFrames`, and the TTS voice/rate/pitch — so every scene is frame-synced to its narration.
+- Never dispatch a GitHub Actions render for voiceover generation; audio is built locally via `build_audio.py` (zero local video rendering).
+- `out/` and per-episode `out/` are gitignored — never commit generated audio or renders.
 
 ---
 
@@ -41,7 +81,7 @@ GoMotion engine (`remotion-template/src/`) — frozen during production except t
 | Narration beat | Archetype |
 |---|---|
 | Geographic / city / border / island / corridor | `SilhouetteTerritoryMap` (`beacon` or `route`, ~15% of runtime, real vector silhouettes) |
-| Statistics / financial figures / percentages / timelines | `PunchInStatCounter` or `TelemetryCurveAndGauge` |
+| Statistics / financial figures / percentages / timelines | `PunchInStatCounter` (rolls to the manifest `toValue`/`prefix`/`suffix`, never 0-100) or `TelemetryCurveAndGauge` |
 | Multi-actor relationships / institutions / deals | `ActorNodeBoard` |
 | Policy contrasts / checklists / multi-factor breakdowns | `SplitChecklistPanel` |
 | Core thesis / chapter pivot | `ThesisStatementCard` (`bottom_captions: false` by default) |
@@ -58,16 +98,25 @@ Enforced invariants (`enforce_routing_rules`, hard failure):
 ## Monetization-Safe Media, Camera-Literal Queries & Video Quota (mandatory for every fetch)
 - License filter: only Pexels API, Pixabay API, or Wikimedia Commons where license is `Public domain`, `CC0`, `CC-BY-3.0`, or `CC-BY-4.0`. Reject `CC-BY-SA`, `NC`, `ND`, `All Rights Reserved`, and watermarked stock domains.
 - Attribution: every selected asset must record license + author + source URL; `scripts/cloud_pipeline.py` writes `ATTRIBUTION.txt` (repo root and `out/`) and the cloud run publishes it as an artifact.
-- **Camera-literal query rule:** every `media_query` in `project/manifest.json` must name a concrete, filmable subject/location (`"kuala lumpur government building"`, `"modern waterfront apartment towers"`, `"johor coastline aerial"`), never an abstract concept (`"policy uncertainty"`, `"market sentiment"`, `"business-model flaw"`). 2–3 concrete nouns only; never full sentences.
+- **Camera-literal query rule:** every `media_query` in `project/manifest.json` must name a concrete, filmable subject/location (`"kuala lumpur government building"`, `"modern waterfront apartment towers"`, `"johor coastline aerial"`, `"coastal cliff waves"`, `"concrete rebar construction"`, `"suburban house"`, `"wildfire burn scar"`), never an abstract concept (`"policy uncertainty"`, `"market sentiment"`, `"business-model flaw"`). **Banned abstract search terms:** `RED TAGS`, `LEGAL TRAP`, `INSURANCE TRAP`, `MASTER PLAN`, `VERIFIED`, `ATTRIBUTED`, `ANALYSIS` — these never reach a stock API; `is_abstract_query()` rewrites them to concrete physical B-roll. 2–3 concrete nouns only; never full sentences.
 - **Mandatory per-scene `fallback_queries`:** every real-media scene carries 2–3 ordered fallbacks stepping from specific location + subject to broader visual-literal equivalents (e.g. `"kuala lumpur parliament building exterior"` → `"government building exterior"` → `"city skyline aerial"`). `ensure_query_contract` rewrites abstract primaries and fills the ladder automatically; `validate_routing` fails the render if a real-media beat has fewer than 2 usable fallbacks.
-- Multi-candidate scoring (`fetch_media_smart` in `scripts/cloud_pipeline.py`): the **top 8 candidates per query** from Pexels, Pixabay and Wikimedia Commons **plus matching `project/assets/` local-archive files**, scored **before** download.
+- Multi-candidate scoring (`fetch_media_smart` in `scripts/cloud_pipeline.py`): the **top 5 candidates per query** from Pexels, Pixabay and Wikimedia Commons **plus matching `project/assets/` local-archive files**, scored **before** download.
   - Landscape only (`width > height`) for the 16:9 canvas — portrait/square assets are rejected.
   - Minimum HD width `1280px` (documented relaxed tier `960px` only when no HD candidate exists), plus subject matching against narration, `visual_subject`, `location`/`region` and query terms; series locations (Johor / Malaysia / Singapore / Forest City / Causeway) boosted.
-  - Hard rejects: space/NASA/astronaut/Mars, moon-landing/rocket-launch, anime/cartoon, watermarked domains, **wrong-country flags and foreign landmarks when a country/city is anchored** (Eiffel Tower, Big Ben, Statue of Liberty, Burj Khalifa, Tokyo Tower …), and **generic abstract/crystal/particle loops on concrete place or infrastructure beats**.
+  - Hard rejects: space/NASA/astronaut/Mars, moon-landing/rocket-launch, anime/cartoon, watermarked domains, **wrong-country flags and foreign landmarks when a country/city is anchored** (Eiffel Tower, Big Ben, Statue of Liberty, Burj Khalifa, Tokyo Tower …), **clips tagged flower/animal/deer/tank/skyscraper/city**, and **generic abstract/crystal/particle loops on concrete place or infrastructure beats**.
   - Hard duplicate guard: an asset id, download URL or long title can never repeat **anywhere in the episode**; the previous-scene clip is always excluded.
   - Below-threshold scores trigger the ordered `fallback_queries` ladder + auto-generated camera-literal terms; the closest match is used only as a logged last resort so no scene goes blank.
 - Video Quota (45%+ .mp4): every `"type": "broll"` scene MUST download an actual `.mp4`/`.webm` video from Pexels/Pixabay/Wikimedia Video, transcoded to H.264 30fps with a `_poster.jpg`.
 - Thumbnail safeguard: `thumbnail.image` must resolve to an existing verified still (`.jpg/.jpeg/.png/.webp`) or an extracted video `*_poster.jpg` — **never a video path** (Remotion `<Img>` cannot load `.mp4`). `prepare()` re-validates the suffix and clears anything that is not a still.
+
+## Cloud Pipeline — Parallel Downloads & Canvas Pre-scaling (`scripts/cloud_pipeline.py`)
+
+- **6-worker parallel downloads:** `fetch_media_smart` dispatches scene media selection/download across a `ThreadPoolExecutor(max_workers=6)`. Dedup state (`used_ids`/`used_urls`/`used_titles`) is guarded by a lock so parallel workers never reuse the same asset. Every real-media scene still gets its own ordered `fallback_queries` ladder and is scored before download.
+- **25s per-request timeout:** `http_get_bytes` enforces a 25s timeout per media request so a stalled host cannot block the download pool; a failed download falls to the next ranked candidate.
+- **Canvas pre-scaling (`-preset ultrafast`):** every downloaded stock clip is pre-scaled to the target canvas resolution — `640x360` for the 360p draft or `1920x1080` for 1080p — via `ffmpeg -vf scale=...:force_original_aspect_ratio=decrease,pad=... -c:v libx264 -preset ultrafast -crf 28`. Remotion renders at native resolution with no per-frame rescale cost. `CANVAS_WIDTH`/`CANVAS_HEIGHT` are injected from the render quality.
+
+- Lead-magnet CTA: scenes flagged `qrCta: true` render a real QR code card (`QrCard`, `scripts/generate_qr.py` writes `public/assets/qr_code.png` with `ERROR_CORRECT_H`) over the CTA frame instead of a text-only card.
+- Template hygiene: removed `VIDRUSH`/`GOMOTION` branding, `MALAYSIA - JOHOR - SINGAPORE` map footer, and placeholder labels `MASTER PLAN` / `VERIFIED` / `ATTRIBUTED` / `ANALYSIS` / `VERIFIED FIGURE`. Kinetic text cards are capped to 6 words.
 
 ## AUDIO SWITCHER (3-mode) — `scripts/build_audio.py`
 Set `"audio_engine"` in `project/manifest.json`:
