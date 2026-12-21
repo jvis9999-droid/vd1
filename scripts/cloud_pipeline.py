@@ -400,8 +400,9 @@ HARD_OFFTOPIC_PHRASES = (
 # even when the query itself is concrete. Keeps flower/animal/deer/tank/
 # skyscraper/city stock filler out of the timeline.
 REJECT_TAG_TOKENS = {
-    "flower", "flowers", "animal", "animals", "deer", "tank", "tanks",
-    "skyscraper", "skyscrapers", "city", "cities",
+    "flower", "flowers", "rose", "roses", "animal", "animals", "deer",
+    "seal", "seals", "tank", "tanks", "snow", "skyscraper", "skyscrapers",
+    "city", "cities",
 }
 ABSTRACT_MEDIA_TOKENS = {
     "abstract", "particles", "bokeh", "gradient", "smoke", "confetti",

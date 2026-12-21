@@ -5,7 +5,6 @@
 #   - Blocks on a single `gh run watch <run-id> --exit-status`.
 #   - Downloads artifacts into out/<project-slug>/ (overwriting stale root files).
 #   - Prints clickable file:///D:/vidrush%20documentary/out/<project-slug>/... links.
-#   - Deletes remote Actions artifacts after download.
 
 param(
     [Parameter(Mandatory=$true)]
@@ -19,7 +18,6 @@ $RepoRoot = "D:\vidrush documentary"
 $OutRoot  = Join-Path $RepoRoot "out"
 $ProjectDir = Join-Path $OutRoot $ProjectSlug
 $EnvFile  = "C:\Users\iskan\.config\opencode\.env"
-$Repo     = "jvis9999-droid/vd1"
 
 Write-Host "== watch_render3.ps1: run $RunId -> out/$ProjectSlug ==" -ForegroundColor Cyan
 
@@ -56,7 +54,7 @@ if ($LASTEXITCODE -ne 0) {
 
 # --- 4. Download all artifacts into out/<project-slug>/ ---
 Write-Host "Downloading artifacts into $ProjectDir ..." -ForegroundColor Yellow
-gh run download $RunId -D $ProjectDir --clobber
+gh run download $RunId -D $ProjectDir
 if ($LASTEXITCODE -ne 0) {
     Write-Error "gh run download $RunId failed (exit $LASTEXITCODE)."
 }
@@ -86,19 +84,6 @@ foreach ($f in $links) {
         $url = "file:///D:/vidrush%20documentary/out/$ProjectSlug/$f"
         Write-Host "[$f]($url)"
     }
-}
-
-# --- 7. Delete remote Actions artifacts (storage ~0 MB) ---
-Write-Host "`nListing remote artifacts for run $RunId ..." -ForegroundColor Yellow
-$artifactIds = gh api /repos/$Repo/actions/runs/$RunId/artifacts --jq '.artifacts[].id' 2>$null
-if ($LASTEXITCODE -eq 0 -and $artifactIds) {
-    foreach ($id in $artifactIds) {
-        Write-Host "Deleting artifact $id ..."
-        gh api -X DELETE /repos/$Repo/actions/artifacts/$id 2>$null
-    }
-    Write-Host "Remote artifacts deleted." -ForegroundColor Green
-} else {
-    Write-Host "No remote artifacts to delete (or API unavailable)."
 }
 
 Write-Host "`n== Done: run $RunId artifacts in out/$ProjectSlug ==" -ForegroundColor Green
