@@ -395,14 +395,14 @@ jobs:
             echo "Downloading $name ..."
             gh run download ${{ github.run_id }} -n "$name" -D build/chunks || echo "WARN: $name not found"
           done
-          ls -1 build/chunks/chunk_*.mp4 2>/dev/null | sort -V || echo "WARN: no chunk files found"
+          find build/chunks -name 'chunk_*.mp4' 2>/dev/null | sort -V || echo "WARN: no chunk files found"
 
       - name: Stitch chunks into final video
         run: |
           mkdir -p output
           > build/chunks.txt
-          # Dynamically concatenate whatever chunk_*.mp4 files were uploaded (sorted by version)
-          for f in $(ls -1 build/chunks/chunk_*.mp4 2>/dev/null | sort -V); do
+          # Dynamically concatenate whatever chunk_*.mp4 files were uploaded (sorted by version, recursive)
+          for f in $(find build/chunks -name 'chunk_*.mp4' 2>/dev/null | sort -V); do
             echo "file '$f'" >> build/chunks.txt
           done
           cat build/chunks.txt
