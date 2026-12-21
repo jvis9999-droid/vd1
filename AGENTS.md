@@ -36,11 +36,12 @@ Rendering controls (`workflow_dispatch` input `quality`, default `360p`):
 
 Whenever you dispatch a GitHub Actions render, you MUST:
 
-1. **Wait for completion:** run a single blocking `gh run watch <run-id> --exit-status` (15-minute shell timeout) — never open GitHub in a browser, never poll in a loop.
-2. **Download all artifacts:** `gh run download <run-id> -D ./out/ --clobber` into `./out/`.
-3. **Print clickable links** for `DRAFT_360p.mp4` (or `FINAL_1080p.mp4`) and `qa_grid.jpg` as markdown:
-   - `[DRAFT_360p.mp4](file:///D:/vidrush%20documentary/out/DRAFT_360p.mp4)`
-   - `[qa_grid.jpg](file:///D:/vidrush%20documentary/out/qa_grid.jpg)`
+0. **Load GH_TOKEN** before every `gh` call: set `$env:GH_TOKEN` from `C:\Users\iskan\.config\opencode\.env` (`GH_TOKEN=...`), falling back to extracting the `ghp_` token from `git remote -v`. Never run `gh` unauthenticated.
+1. **Wait for completion:** run a single blocking `gh run watch <run-id> --exit-status` (15-minute shell timeout) — never open GitHub in a browser, never poll in a loop. Prefer `.\scripts\watch_render3.ps1 <run-id> [<project-slug>]`.
+2. **Download all artifacts:** `gh run download <run-id> -D ./out/<project-slug>/ --clobber` (e.g. `./out/rdj-malibu-dome/`), then move any stale root-level files (`DRAFT_360p.mp4`, `qa_grid.jpg`, `THUMBNAIL.png`, `ATTRIBUTION.txt`) into `out/<project-slug>/` (overwriting stale files).
+3. **Print clickable links** for `DRAFT_360p.mp4` (or `FINAL_1080p.mp4`) and `qa_grid.jpg` as markdown, pointing into `out/<project-slug>/`:
+   - `[DRAFT_360p.mp4](file:///D:/vidrush%20documentary/out/rdj-malibu-dome/DRAFT_360p.mp4)`
+   - `[qa_grid.jpg](file:///D:/vidrush%20documentary/out/rdj-malibu-dome/qa_grid.jpg)`
 4. **Delete remote artifacts** immediately after download via `gh api -X DELETE /repos/jvis9999-droid/vd1/actions/artifacts/<artifact_id>` so Actions storage stays ~0 MB.
 
 This keeps the entire trigger → watch → download → link → delete loop inside OpenCode, one blocking `gh run watch` at a time.
@@ -132,6 +133,7 @@ Set `"audio_engine"` in `project/manifest.json`:
 ## Silent `manifest_gz_b64` render trigger (supports 60-min scripts)
 Every render compresses `project/manifest.json` to `manifest_gz_b64` and dispatches the cloud run. The manifest is decoded **in memory with `set +x`** (never printed in public logs) and never stored in git.
 
+0. **Load GH_TOKEN** from `C:\Users\iskan\.config\opencode\.env` (or extract the `ghp_` token from `git remote -v`) into `$env:GH_TOKEN` before every `gh` call.
 1. **Compress the manifest** (one-liner, produces a single base64 string):
    ```
    gzip -c project/manifest.json | base64 -w0
@@ -141,12 +143,12 @@ Every render compresses `project/manifest.json` to `manifest_gz_b64` and dispatc
    gh workflow run render.yml -f manifest_gz_b64="$(gzip -c project/manifest.json | base64 -w0)" -f quality=360p
    ```
    Use `-f quality=1080p` for the full 1080p / 30 fps render.
-3. **Watch** via a single **blocking** `gh run watch <run_id> --exit-status` (15-minute shell timeout) until completion — never open GitHub in a browser, never poll in a loop.
-4. **Download** every QA artifact to `./out/`:
+3. **Watch** via a single **blocking** `gh run watch <run_id> --exit-status` (15-minute shell timeout) until completion — never open GitHub in a browser, never poll in a loop. Prefer `.\scripts\watch_render3.ps1 <run_id> <project-slug>`.
+4. **Download** every QA artifact to `./out/<project-slug>/`:
    ```
-   gh run download <run_id> -n DRAFT_360p -n qa_grid -n THUMBNAIL -n ATTRIBUTION -D ./out
+   gh run download <run_id> -n DRAFT_360p -n qa_grid -n THUMBNAIL -n ATTRIBUTION -D ./out/<project-slug>/
    ```
-   This writes `DRAFT_360p.mp4`, `qa_grid.jpg`, `THUMBNAIL.png` and `ATTRIBUTION.txt` into `./out/`.
+   This writes `DRAFT_360p.mp4`, `qa_grid.jpg`, `THUMBNAIL.png` and `ATTRIBUTION.txt` into `./out/<project-slug>/`. Then move any stale root-level files into `out/<project-slug>/` (overwriting stale files).
 5. **Delete the remote artifact** immediately via `gh api` so storage stays at 0 MB:
    ```
    # list artifact IDs
@@ -161,12 +163,13 @@ Immediately after every `gh workflow run render.yml ...`, run `python scripts/wa
 ## Auto-Watch & Download Rule (100% inside OpenCode, no browser)
 After every `gh workflow run render.yml` (and whenever asked to "render 1080p"), OpenCode MUST:
 
+0. **Load GH_TOKEN** from `C:\Users\iskan\.config\opencode\.env` (or extract the `ghp_` token from `git remote -v`) into `$env:GH_TOKEN` before every `gh` call.
 1. Trigger the run: `gh workflow run render.yml -f manifest_gz_b64="$(gzip -c project/manifest.json | base64 -w0)" -f quality=360p` (or `1080p`).
-2. Watch the run via a single **blocking** `gh run watch <run_id> --exit-status` command (15-minute shell timeout) until completion — never open GitHub in a browser, never poll in a loop.
+2. Watch the run via a single **blocking** `gh run watch <run_id> --exit-status` command (15-minute shell timeout) until completion — never open GitHub in a browser, never poll in a loop. Prefer `.\scripts\watch_render3.ps1 <run-id> <project-slug>`.
 3. If the run fails, auto-fetch the failed job logs, apply fixes, re-trigger, and re-watch the new run.
-4. Once the run succeeds, download `DRAFT_360p` and `qa_grid` to `./out/` via `gh run download <run_id> -n DRAFT_360p -n qa_grid -D ./out` (or `python scripts/fetch_artifacts.py`).
+4. Once the run succeeds, download artifacts to `./out/<project-slug>/` via `gh run download <run_id> -D ./out/<project-slug>/ --clobber`, then move any stale root-level files into `out/<project-slug>/` (overwriting stale files).
 5. **Immediately delete the remote artifact** via `gh api -X DELETE /repos/jvis9999-droid/vd1/actions/artifacts/<artifact_id>` so storage stays at 0 MB.
-6. Report the local paths of the downloaded artifacts.
+6. Report the local paths of the downloaded artifacts (and print clickable `file:///D:/vidrush%20documentary/out/<project-slug>/...` links).
 
 This keeps the entire trigger → watch → download → delete loop inside OpenCode, one blocking `gh run watch` at a time.
 
@@ -195,9 +198,9 @@ Each pass MUST:
 7. **Never promote to 1080p until a 360p `qa_grid.jpg` pass is clean** with zero mismatched panels; `qa_self_audit.py promote` enforces this gate.
 
 ## Zero-App-Switching Commands (OpenCode)
-- `approve` (draft): `python scripts/qa_self_audit.py run` — dispatch 360p, block on `gh run watch`, download `DRAFT_360p` + `qa_grid` + `THUMBNAIL` + `ATTRIBUTION` to `./out/`, delete remote artifacts, then run the vision self-audit and auto-repair loop (up to 3 passes).
-- `final` / `render 1080p`: `python scripts/qa_self_audit.py promote` — refused unless the last 360p `qa_grid.jpg` audit was clean; otherwise identical watch → download → delete flow with `quality=1080p`.
-- Raw fallback (only if the script is unavailable): `gh workflow run render.yml -f manifest_gz_b64="$(gzip -c project/manifest.json | base64 -w0)" -f quality=360p`, block on `gh run watch <run_id> --exit-status`, download all four artifacts, delete them via `gh api`, and run the audit loop before any 1080p promotion.
+- `approve` (draft): `python scripts/qa_self_audit.py run` — dispatch 360p, block on `gh run watch`, download artifacts to `./out/<project-slug>/`, delete remote artifacts, then run the vision self-audit and auto-repair loop (up to 3 passes). Load `GH_TOKEN` before every `gh` call.
+- `final` / `render 1080p`: `python scripts/qa_self_audit.py promote` — refused unless the last 360p `qa_grid.jpg` audit was clean; otherwise identical watch → download → delete flow with `quality=1080p` into `out/<project-slug>/`.
+- Raw fallback (only if the script is unavailable): load `GH_TOKEN` from `.env` (or `git remote -v`), then `gh workflow run render.yml -f manifest_gz_b64="$(gzip -c project/manifest.json | base64 -w0)" -f quality=360p`, block on `gh run watch <run_id> --exit-status`, download all four artifacts into `out/<project-slug>/`, delete them via `gh api`, and run the audit loop before any 1080p promotion.
 
 ## Git credentials (avoid the account-selector popup)
 - `GITHUB_TOKEN` is **not** in `.env`; it comes from Git Credential Manager. To stop Windows Git Credential Manager popups on push:

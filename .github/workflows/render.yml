@@ -389,18 +389,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p build
-          for i in 0 1 2 3; do
-            gh run download ${{ github.run_id }} -n chunk-$i -D build/ || echo "WARN: chunk-$i not found"
+          mkdir -p build/chunks
+          # Dynamically download every uploaded chunk artifact (no hardcoded count)
+          gh api /repos/jvis9999-droid/vd1/actions/runs/${{ github.run_id }}/artifacts --jq '.artifacts[] | select(.name | startswith("chunk-")) | .name' | while read -r name; do
+            echo "Downloading $name ..."
+            gh run download ${{ github.run_id }} -n "$name" -D build/chunks || echo "WARN: $name not found"
           done
-          find build -name 'chunk_*.mp4' | sort
+          ls -1 build/chunks/chunk_*.mp4 2>/dev/null | sort -V || echo "WARN: no chunk files found"
 
       - name: Stitch chunks into final video
         run: |
           mkdir -p output
           > build/chunks.txt
-          # Artifacts download with their full upload path (remotion-template/build/chunk_N.mp4)
-          for f in $(find build -name 'chunk_*.mp4' | sort -t_ -k2 -n); do
+          # Dynamically concatenate whatever chunk_*.mp4 files were uploaded (sorted by version)
+          for f in $(ls -1 build/chunks/chunk_*.mp4 2>/dev/null | sort -V); do
             echo "file '$f'" >> build/chunks.txt
           done
           cat build/chunks.txt
