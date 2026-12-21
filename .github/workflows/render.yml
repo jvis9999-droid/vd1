@@ -390,10 +390,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p build/chunks
-          # Dynamically download every uploaded chunk artifact (no hardcoded count)
-          gh api /repos/jvis9999-droid/vd1/actions/runs/${{ github.run_id }}/artifacts --jq '.artifacts[] | select(.name | startswith("chunk-")) | .name' | while read -r name; do
-            echo "Downloading $name ..."
-            gh run download ${{ github.run_id }} -n "$name" -D build/chunks || echo "WARN: $name not found"
+          # Download each rendered chunk artifact (GH_TOKEN authenticates gh)
+          for i in 0 1 2 3; do
+            if gh run download ${{ github.run_id }} -n chunk-$i -D build/chunks/ 2>/dev/null; then
+              echo "Downloaded chunk-$i"
+            else
+              echo "WARN: chunk-$i not found (may not exist)"
+            fi
           done
           find build/chunks -name 'chunk_*.mp4' 2>/dev/null | sort -V || echo "WARN: no chunk files found"
 
