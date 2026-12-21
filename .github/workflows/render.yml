@@ -301,15 +301,11 @@ jobs:
           echo "Rendering frames ${START}-${END}"
           [ -n "$START" ] && [ -n "$END" ] || { echo "ERROR: empty START/END"; exit 1; }
           [ "$START" -eq "$START" ] 2>/dev/null && [ "$END" -eq "$END" ] 2>/dev/null || { echo "ERROR: START/END not integers"; exit 1; }
-          # Remotion CLI renders an image sequence into an extension-less output directory
+          # Remotion CLI renders the video directly to build/chunk_N.mp4
           npx remotion render "src/render_entry_${TS}.ts" MainDoc build/chunk_${{ matrix.chunk }} \
             --props ../build/synced_manifest.json \
             --width $WIDTH --height $HEIGHT --fps $FPS --scale=$SCALE --crf=$CRF --x264-preset=$PRESET \
             --frames="${START}-${END}" --concurrency=2 --timeout=120000
-          # Convert Remotion's PNG frame sequence into an mp4 for stitching
-          ffmpeg -y -framerate $FPS -pattern_type glob -i "build/chunk_${{ matrix.chunk }}/*.png" \
-            -c:v libx264 -preset $PRESET -crf $CRF -pix_fmt yuv420p \
-            build/chunk_${{ matrix.chunk }}.mp4
           [ -s "build/chunk_${{ matrix.chunk }}.mp4" ] || { echo "ERROR: chunk mp4 not produced"; exit 1; }
         env:
           RENDER_MODE: ${{ needs.prepare.outputs.quality }}
