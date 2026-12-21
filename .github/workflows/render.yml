@@ -407,9 +407,10 @@ jobs:
       - name: Stitch chunks into final video
         run: |
           mkdir -p output
+          WORK="$(pwd)/build/chunks"
           > build/chunks.txt
-          # Dynamically concatenate whatever chunk_*.mp4 files were uploaded (sorted by version, recursive)
-          for f in $(find build/chunks -name 'chunk_*.mp4' 2>/dev/null | sort -V); do
+          # Dynamically concatenate whatever chunk_*.mp4 files were downloaded (sorted by version)
+          for f in $(find "$WORK" -name 'chunk_*.mp4' 2>/dev/null | sort -V); do
             echo "file '$f'" >> build/chunks.txt
           done
           cat build/chunks.txt
