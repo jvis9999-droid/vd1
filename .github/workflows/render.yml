@@ -312,7 +312,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: chunk-${{ matrix.chunk }}
-          path: remotion-template/build/chunk_${{ matrix.chunk }}.mp4
+          path: build/chunk_${{ matrix.chunk }}.mp4
           retention-days: 7
 
   merge:
@@ -385,19 +385,19 @@ jobs:
           name: prepared-bundle
           path: public/
 
-      - name: Download all render chunks
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Download render chunk 0
+        uses: actions/download-artifact@v4
+        with:
+          name: chunk-0
+          path: build/chunks
+      - name: Download render chunk 1
+        uses: actions/download-artifact@v4
+        with:
+          name: chunk-1
+          path: build/chunks
+      - name: List downloaded chunks
         run: |
           mkdir -p build/chunks
-          # Download each rendered chunk artifact (GH_TOKEN authenticates gh)
-          for i in 0 1 2 3; do
-            if gh run download ${{ github.run_id }} -n chunk-$i -D build/chunks/ 2>/dev/null; then
-              echo "Downloaded chunk-$i"
-            else
-              echo "WARN: chunk-$i not found (may not exist)"
-            fi
-          done
           find build/chunks -name 'chunk_*.mp4' 2>/dev/null | sort -V || echo "WARN: no chunk files found"
 
       - name: Stitch chunks into final video
