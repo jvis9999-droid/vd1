@@ -64,6 +64,12 @@ VISION_MODEL = "gemini-2.5-flash"
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models/{}:streamGenerateContent?key={}"
 WIKIMEDIA_API = "https://commons.wikimedia.org/w/api.php"
 MIN_IMAGE_WIDTH = 1280
+
+# Target canvas size for pre-scaling downloaded stock clips so Remotion never
+# has to rescale at render time. Defaults to the 360p draft canvas; overridden
+# by CANVAS_WIDTH / CANVAS_HEIGHT env vars when the cloud run sets them.
+CANVAS_WIDTH = int(os.environ.get("CANVAS_WIDTH", "640"))
+CANVAS_HEIGHT = int(os.environ.get("CANVAS_HEIGHT", "360"))
 VISION_MIN_SCORE = 7
 VISION_MAX_FALLBACKS = 3
 FULLSCREEN_GRAPHICS = {
@@ -361,7 +367,7 @@ def save_reference_image(image_bytes, idx):
 #   * attribution metadata (license, author, page URL) for ATTRIBUTION.txt.
 # ---------------------------------------------------------------------------
 
-CANDIDATES_PER_QUERY = 8
+CANDIDATES_PER_QUERY = 5
 MIN_HD_WIDTH = 1280
 MIN_HD_FALLBACK_WIDTH = 960
 MIN_MEDIA_SCORE = 18.0
@@ -383,6 +389,14 @@ HARD_OFFTOPIC_TOKENS = {
 HARD_OFFTOPIC_PHRASES = (
     "moon landing", "rocket launch", "outer space", "video game", "sci-fi",
 )
+
+# Candidate title/tags that are never acceptable B-roll for a documentary beat,
+# even when the query itself is concrete. Keeps flower/animal/deer/tank/
+# skyscraper/city stock filler out of the timeline.
+REJECT_TAG_TOKENS = {
+    "flower", "flowers", "animal", "animals", "deer", "tank", "tanks",
+    "skyscraper", "skyscrapers", "city", "cities",
+}
 ABSTRACT_MEDIA_TOKENS = {
     "abstract", "particles", "bokeh", "gradient", "smoke", "confetti",
     "glitter", "wireframe", "hologram", "neon", "loop", "texture", "blur",
@@ -839,6 +853,14 @@ def score_media_candidate(candidate, scene, query, want_video, used_ids, used_ur
     if any(phrase in text and phrase not in scene_text for phrase in HARD_OFFTOPIC_PHRASES):
         return None
 
+    # Reject clips tagged with irrelevant subjects (flower, animal, deer, tank,
+    # skyscraper, city) so stock filler never lands on a documentary beat.
+    # Check the title (the clip's primary subject) rather than free-form metadata
+    # so a legitimate location clip isn't knocked out by a passing mention.
+    title_tokens = media_tokens(candidate.get("title", ""))
+    if title_tokens & REJECT_TAG_TOKENS:
+        return None
+
     # Anchored-country guard: wrong flags / foreign landmarks are impossible
     # to justify in a documentary beat about a specific place.
     scene_anchors = scene_country_anchors(scene)
@@ -992,6 +1014,40 @@ def clear_scene_media(index):
             pass
 
 
+def pre_scale_video(video_path, width, height):
+    """Pre-scale a downloaded stock .mp4 to the target canvas size with
+    -preset ultrafast so Remotion renders at native resolution.
+
+    Uses scale + pad (letterbox) to preserve aspect ratio without stretching.
+    Returns the (possibly same) path to the scaled video."""
+    video_path = Path(video_path)
+    scaled = video_path.with_suffix(video_path.suffix + ".scaled.mp4")
+    try:
+        subprocess.run(
+            [
+                "ffmpeg", "-y", "-i", str(video_path),
+                "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2",
+                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28",
+                "-r", str(FPS), "-pix_fmt", "yuv420p",
+                "-c:a", "copy",
+                "-movflags", "+faststart",
+                str(scaled),
+                "-hide_banner", "-loglevel", "error",
+            ],
+            check=True, capture_output=True,
+        )
+        if scaled.exists() and scaled.stat().st_size > 0:
+            # Replace original with the scaled version (keep same filename)
+            video_path.unlink(missing_ok=True)
+            scaled.replace(video_path)
+            log(f"Pre-scaled video to {width}x{height}: {video_path.name}")
+            return video_path
+        log(f"Pre-scale produced empty file for {video_path.name}; keeping original")
+    except Exception as exc:
+        log(f"Pre-scale failed for {video_path.name} ({exc}); keeping original")
+    return video_path
+
+
 def download_media_candidate(candidate, index):
     """Fetch the winning candidate and write it as scene_<index> media."""
     local_source = None
@@ -1026,6 +1082,12 @@ def download_media_candidate(candidate, index):
             destination.unlink(missing_ok=True)
             destination = mp4
         poster = write_poster(destination, MEDIA_DIR / f"scene_{index:02d}_poster.jpg")
+        # Pre-scale stock clip to the target canvas size so Remotion renders at
+        # native resolution (no per-frame rescale cost during the render).
+        destination = pre_scale_video(destination, CANVAS_WIDTH, CANVAS_HEIGHT)
+        # Re-generate poster after scaling so it matches the final frame size.
+        if destination.suffix.lower() == ".mp4":
+            poster = write_poster(destination, MEDIA_DIR / f"scene_{index:02d}_poster.jpg")
         asset = {
             "media": f"media/{destination.name}",
             "media_type": "video",
@@ -1069,7 +1131,7 @@ def fetch_media_smart(scenes):
         if scene.get("component") in FULLSCREEN_GRAPHICS or scene.get("media_type") == "graphic":
             scene["media"] = ""
             scene["media_type"] = "graphic"
-            scene["media_source"] = "GOMOTION STUDIO / ORIGINAL VECTOR"
+            scene["media_source"] = "ORIGINAL VECTOR / STUDIO"
             continue
 
         requested_video = (
@@ -1168,7 +1230,7 @@ def fetch_media_smart(scenes):
 def write_attribution(scenes):
     """Write ATTRIBUTION.txt at the repo root and into out/ (gitignored)."""
     lines = [
-        "VIDRUSH / GOMOTION — MEDIA ATTRIBUTION",
+        "VIDRUSH — MEDIA ATTRIBUTION",
         "=" * 52,
         "",
         "Every clip/photo below was selected from Pexels, Pixabay, or Wikimedia Commons.",
