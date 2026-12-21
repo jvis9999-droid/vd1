@@ -386,10 +386,12 @@ jobs:
           path: public/
 
       - name: Download all render chunks
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p build
           for i in 0 1 2 3; do
-            gh run download ${{ github.run_id }} -n chunk-$i -D build/ 2>/dev/null || true
+            gh run download ${{ github.run_id }} -n chunk-$i -D build/ || echo "WARN: chunk-$i not found"
           done
           find build -name 'chunk_*.mp4' | sort
 
