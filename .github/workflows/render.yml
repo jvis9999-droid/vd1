@@ -391,21 +391,18 @@ jobs:
           for i in 0 1 2 3; do
             gh run download ${{ github.run_id }} -n chunk-$i -D build/ 2>/dev/null || true
           done
-          ls -la build/chunk_*.mp4 2>/dev/null || true
-          ls -la build/ 2>/dev/null || true
+          find build -name 'chunk_*.mp4' | sort
 
       - name: Stitch chunks into final video
         run: |
           mkdir -p output
           > build/chunks.txt
-          for i in 0 1 2 3; do
-            if [ -f build/chunk_$i/chunk_$i.mp4 ]; then
-              echo "file 'build/chunk_$i/chunk_$i.mp4'" >> build/chunks.txt
-            elif [ -f build/chunk_$i.mp4 ]; then
-              echo "file 'build/chunk_$i.mp4'" >> build/chunks.txt
-            fi
+          # Artifacts download with their full upload path (remotion-template/build/chunk_N.mp4)
+          for f in $(find build -name 'chunk_*.mp4' | sort -t_ -k2 -n); do
+            echo "file '$f'" >> build/chunks.txt
           done
           cat build/chunks.txt
+          [ -s build/chunks.txt ] || { echo "ERROR: no chunks found"; exit 1; }
           ffmpeg -y -f concat -safe 0 -i build/chunks.txt -c copy output/$OUT
           echo "Stitched $(wc -l < build/chunks.txt) chunks into output/$OUT"
 
