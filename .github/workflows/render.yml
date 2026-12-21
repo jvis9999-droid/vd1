@@ -297,12 +297,15 @@ jobs:
           START=$(echo "$RANGE" | cut -d' ' -f1)
           END=$(echo "$RANGE" | cut -d' ' -f2)
           echo "Rendering chunk ${{ matrix.chunk }}: frames $START-$END"
-          # Remotion CLI requires an extension-less output directory (not a .mp4 path)
+          # Remotion CLI renders an image sequence into an extension-less output directory
           ./node_modules/.bin/remotion render "src/render_entry_${TS}.ts" MainDoc build/chunk_${{ matrix.chunk }} \
             --props ../build/synced_manifest.json \
             --width $WIDTH --height $HEIGHT --fps $FPS --scale=$SCALE --crf=$CRF --x264-preset=$PRESET \
             --frames $START $END --concurrency=2 --timeout=120000
-          mv build/chunk_${{ matrix.chunk }}/chunk_${{ matrix.chunk }}.mp4 build/chunk_${{ matrix.chunk }}.mp4 2>/dev/null || true
+          # Convert Remotion's PNG frame sequence into an mp4 for stitching
+          ffmpeg -y -framerate $FPS -pattern_type glob -i "build/chunk_${{ matrix.chunk }}/*.png" \
+            -c:v libx264 -preset $PRESET -crf $CRF -pix_fmt yuv420p \
+            build/chunk_${{ matrix.chunk }}.mp4
         env:
           RENDER_MODE: ${{ needs.prepare.outputs.quality }}
           REMOTION_PUPPETEER_TIMEOUT: 120000
