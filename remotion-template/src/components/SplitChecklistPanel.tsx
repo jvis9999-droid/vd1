@@ -2,8 +2,8 @@ import { interpolate, useCurrentFrame } from "remotion";
 import { brand, clamp } from "../theme";
 
 export const SplitChecklistPanel = ({
-  items = ["MASTER PLAN", "CAPITAL FLOWS", "OCCUPANCY"],
-  rightItems = ["VERIFIED", "ATTRIBUTED", "ANALYSIS"],
+  items = ["OWNERSHIP", "FINANCING", "INSURANCE", "ZONING"],
+  rightItems = ["RISK", "COST", "EXCLUSION", "CAP"],
   title = "EVIDENCE CHECK",
   rightLabel = "FIELD EVIDENCE",
 }: {

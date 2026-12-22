@@ -2,11 +2,12 @@
 """
 build_audio.py — 3-mode audio switcher for vidrush documentary.
 
-Modes (set "audio_engine" in project/manifest.json; default "edge-tts"):
+Modes (set "audio_engine" in project/<episode>/manifest.json; default "edge-tts"):
 
   1. edge-tts  (default): free, zero-quota .mp3 narration via Microsoft edge-tts.
-     Voice: en-US-AndrewNeural, rate: -4%.
-     Produces exact word-level timestamps (.vtt) via WordBoundary events.
+     Voice: en-US-AndrewMultilingualNeural, rate: +2%, pitch: +0Hz.
+     Produces word-level VTT timestamps via an even split over the measured
+     duration (WordBoundary events are not emitted by this voice).
 
   2. ai-studio: Gemini TTS (gemini-2.5-flash-preview-tts) with automatic
      multi-key rotation across GEMINI_API_KEY_1 / _2 / _3 on HTTP 429 rate
@@ -16,10 +17,16 @@ Modes (set "audio_engine" in project/manifest.json; default "edge-tts"):
      If a sidecar <scene-id>.vtt exists it is reused; otherwise an even-split
      VTT is written.
 
-Outputs:
-  public/assets/<scene-id>.mp3   narration audio
-  public/assets/<scene-id>.vtt   word-level timestamps (WebVTT)
-Updates project/manifest.json: scenes[].audioFile, startFrame (cumulative),
+Episode subfolders:
+  Run with `--episode <name>` to target `project/<name>/manifest.json` and write
+  audio into `project/<name>/out/` instead of the legacy `project/manifest.json`
+  + `public/assets/` layout. Each episode keeps its own script.txt, manifest.json
+  and out/ folder.
+
+Outputs (legacy): public/assets/<scene-id>.mp3 + .vtt
+Outputs (episode):  project/<episode>/out/<scene-id>.mp3 + .vtt
+                    plus a merged project/<episode>/out/voiceover_preview.mp3
+Updates the episode manifest: scenes[].audioFile, startFrame (cumulative),
 durationInFrames (from ffprobe), plus top-level audio_engine.
 Runs locally and on GitHub Actions (Linux). Never renders video.
 """
@@ -36,17 +43,50 @@ import urllib.error
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MANIFEST = ROOT / "project" / "manifest.json"
-ASSETS = ROOT / "public" / "assets"
-FPS = 30
 
-DEFAULT_VOICE = "en-US-AndrewNeural"
-DEFAULT_RATE = "-4%"
-GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts"
+# ---------------------------------------------------------------------------
+# Episode-aware path resolution
+# ---------------------------------------------------------------------------
+
+
+def parse_args(argv):
+    """Return (episode_name_or_None, merge_flag)."""
+    episode = None
+    merge = True
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg in ("-h", "--help"):
+            return ("help", None)
+        if arg == "--episode" and i + 1 < len(argv):
+            episode = argv[i + 1]
+            i += 2
+            continue
+        if arg == "--no-merge":
+            merge = False
+            i += 1
+            continue
+        i += 1
+    return (episode, merge)
+
+
+def episode_paths(episode):
+    """Return (manifest_path, assets_dir, out_dir) for an episode or legacy layout."""
+    if episode:
+        ep_dir = ROOT / "project" / episode
+        return ep_dir / "manifest.json", ep_dir / "out", ep_dir
+    return ROOT / "project" / "manifest.json", ROOT / "public" / "assets", None
 
 
 def log(msg):
     print(f"[build_audio] {msg}", flush=True)
+
+
+DEFAULT_VOICE = "en-US-AndrewMultilingualNeural"
+DEFAULT_RATE = "+2%"
+DEFAULT_PITCH = "+0Hz"
+GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts"
+FPS = 30
 
 
 def gemini_keys():
@@ -55,7 +95,6 @@ def gemini_keys():
         k = os.environ.get(f"GEMINI_API_KEY_{i}")
         if k:
             keys.append(k)
-    # Fallback to single key if numbered ones absent.
     if not keys and os.environ.get("GEMINI_API_KEY"):
         keys.append(os.environ["GEMINI_API_KEY"])
     return keys
@@ -78,6 +117,7 @@ TTS_PRONUNCIATION_MAP = {
     "Causeway": "Causeway",
 }
 
+
 def spoken_text(text):
     """Apply pronunciation overrides to TTS input only; screen text unchanged."""
     for source, replacement in TTS_PRONUNCIATION_MAP.items():
@@ -85,8 +125,8 @@ def spoken_text(text):
     return text
 
 
-def tts_edge(text, out_mp3, out_vtt, voice=DEFAULT_VOICE, rate=DEFAULT_RATE):
-    """Generate MP3 + word-level VTT via edge-tts.
+def tts_edge(text, out_mp3, out_vtt, voice=DEFAULT_VOICE, rate=DEFAULT_RATE, pitch=DEFAULT_PITCH):
+    """Generate MP3 + word-level VTT via edge-tts CLI.
 
     edge-tts emits audio events typed "audio" (lowercase). WordBoundary events
     are not emitted by this voice, so VTT is an even split over the measured
@@ -103,7 +143,9 @@ def tts_edge(text, out_mp3, out_vtt, voice=DEFAULT_VOICE, rate=DEFAULT_RATE):
         audio_chunks.clear()
 
         async def _run():
-            communicate = edge_tts.Communicate(narration_text(spoken_text(text)), voice, rate=rate)
+            communicate = edge_tts.Communicate(
+                narration_text(spoken_text(text)), voice, rate=rate, pitch=pitch
+            )
             async for event in communicate.stream():
                 if event["type"] == "audio":
                     audio_chunks.append(event["data"])
@@ -127,7 +169,7 @@ def tts_edge(text, out_mp3, out_vtt, voice=DEFAULT_VOICE, rate=DEFAULT_RATE):
     if not audio_chunks:
         raise RuntimeError(f"edge-tts failed after retries: {last_err}")
 
-    ASSETS.mkdir(parents=True, exist_ok=True)
+    out_mp3.parent.mkdir(parents=True, exist_ok=True)
     out_mp3.write_bytes(b"".join(audio_chunks))
 
     duration = wav_duration(out_mp3)
@@ -174,8 +216,8 @@ def tts_ai_studio(text, out_mp3, api_keys):
             with urllib.request.urlopen(req, timeout=180) as resp:
                 pcm = resp.read()
             if pcm:
-                # Wrap raw PCM as a WAV then convert to MP3 via ffmpeg.
                 import tempfile
+
                 with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
                     wav_path = tmp.name
                 subprocess.run(
@@ -218,6 +260,7 @@ def even_split_vtt(text, duration_sec, out_vtt):
         lines.append(w)
         lines.append("")
         t += per
+    out_vtt.parent.mkdir(parents=True, exist_ok=True)
     out_vtt.write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -232,20 +275,42 @@ def wav_duration(mp3_path):
     return float(out)
 
 
-def build():
-    manifest = json.loads(MANIFEST.read_text())
+def merge_audio(scene_mp3s, out_mp3):
+    """Concatenate per-scene MP3s into a single merged preview file."""
+    out_mp3.parent.mkdir(parents=True, exist_ok=True)
+    concat_list = out_mp3.parent / "audio_concat.txt"
+    with open(concat_list, "w") as f:
+        for af in scene_mp3s:
+            f.write(f"file '{af}'\n")
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0",
+            "-i", str(concat_list), "-c", "copy", str(out_mp3),
+        ],
+        check=True, capture_output=True,
+    )
+    concat_list.unlink(missing_ok=True)
+    log(f"Merged {len(scene_mp3s)} scene audio files -> {out_mp3}")
+
+
+def build(manifest_path, assets_dir, out_dir, merge):
+    manifest = json.loads(manifest_path.read_text())
     engine = manifest.get("audio_engine", "edge-tts")
-    log(f"audio_engine = {engine}")
+    voice = manifest.get("tts_voice") or DEFAULT_VOICE
+    rate = manifest.get("tts_rate") or DEFAULT_RATE
+    pitch = manifest.get("tts_pitch") or DEFAULT_PITCH
+    log(f"audio_engine = {engine} | voice={voice} rate={rate} pitch={pitch}")
 
     api_keys = gemini_keys() if engine == "ai-studio" else []
     scenes = manifest.get("scenes", [])
     cursor = 0
+    scene_mp3s = []
 
     for i, scene in enumerate(scenes):
         sid = scene.get("id", f"scene-{i+1}")
         sentence = scene.get("sentence") or scene.get("narration") or scene.get("text", "")
-        out_mp3 = ASSETS / f"{sid}.mp3"
-        out_vtt = ASSETS / f"{sid}.vtt"
+        out_mp3 = assets_dir / f"{sid}.mp3"
+        out_vtt = assets_dir / f"{sid}.vtt"
 
         if engine == "custom":
             existing = scene.get("audioFile")
@@ -261,23 +326,20 @@ def build():
                     )
             elif not out_mp3.exists():
                 raise FileNotFoundError(
-                    f"custom mode: no audioFile and no public/assets/{sid}.mp3"
+                    f"custom mode: no audioFile and no {assets_dir}/{sid}.mp3"
                 )
-            # Timestamps: sidecar vtt if present, else even split.
             side_vtt = ROOT / scene.get("timestampFile") if scene.get("timestampFile") else None
             if side_vtt and side_vtt.exists():
                 import shutil
                 shutil.copyfile(side_vtt, out_vtt)
             elif out_vtt.exists():
-                pass  # keep existing
+                pass
             else:
                 dur = wav_duration(out_mp3)
                 even_split_vtt(sentence, dur, out_vtt)
 
         elif engine == "edge-tts":
             if not sentence:
-                # Title-only / silent scene: write a 1s silent placeholder so
-                # ffprobe + downstream duration math never fail on empty audio.
                 subprocess.run(
                     [
                         "ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono",
@@ -288,9 +350,10 @@ def build():
                 out_vtt.write_text("WEBVTT\n\n", encoding="utf-8")
                 log(f"edge-tts: {sid} (silent placeholder, no sentence)")
             else:
-                voice = scene.get("voice") or manifest.get("tts_voice") or DEFAULT_VOICE
-                tts_edge(sentence, out_mp3, out_vtt, voice=voice)
-                log(f"edge-tts: {sid} ({len(sentence.split())} words)")
+                scene_rate = scene.get("tts_rate", rate)
+                scene_pitch = scene.get("tts_pitch", pitch)
+                tts_edge(sentence, out_mp3, out_vtt, voice=voice, rate=scene_rate, pitch=scene_pitch)
+                log(f"edge-tts: {sid} ({len(sentence.split())} words) rate={scene_rate} pitch={scene_pitch}")
 
         elif engine == "ai-studio":
             if not sentence:
@@ -321,9 +384,9 @@ def build():
             "startFrame": cursor,
             "durationInFrames": duration_in_frames,
         }
-        # keep a reference to the vtt for downstream use
         scene_out["timestampFile"] = str(out_vtt.relative_to(ROOT))
         scenes[i] = scene_out
+        scene_mp3s.append(out_mp3)
         cursor += duration_in_frames
 
     synced = {
@@ -331,19 +394,46 @@ def build():
         "scenes": scenes,
         "audio_engine": engine,
         "totalFrames": cursor,
+        "tts_voice": voice,
+        "tts_rate": rate,
+        "tts_pitch": pitch,
     }
-    MANIFEST.write_text(json.dumps(synced, indent=2))
-    log(f"Wrote {MANIFEST} — {len(scenes)} scenes, {cursor} frames total "
+    manifest_path.write_text(json.dumps(synced, indent=2))
+    log(f"Wrote {manifest_path} — {len(scenes)} scenes, {cursor} frames total "
         f"({cursor/FPS:.1f}s @ {FPS}fps)")
+
+    if merge and scene_mp3s:
+        merged = out_dir / "voiceover_preview.mp3"
+        merge_audio(scene_mp3s, merged)
+        total_dur = wav_duration(merged)
+        log(f"voiceover_preview.mp3 total duration: {total_dur:.4f}s ({total_dur:.2f}s)")
+
+    return synced
 
 
 def main():
     if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help"):
-        print("Usage: python scripts/build_audio.py")
-        print("Reads project/manifest.json (audio_engine) and writes public/assets/*.mp3 + *.vtt.")
+        print("Usage: python scripts/build_audio.py [--episode <name>] [--no-merge]")
+        print("")
+        print("  --episode <name>   Target project/<name>/manifest.json and write audio to")
+        print("                     project/<name>/out/ (default: legacy project/manifest.json")
+        print("                     + public/assets/).")
+        print("  --no-merge         Skip concatenating per-scene MP3s into voiceover_preview.mp3")
+        print("")
+        print("Generates per-scene MP3 + VTT and updates the manifest with audioFile,")
+        print("startFrame and durationInFrames (edge-tts default). Never renders video.")
         return
-    ASSETS.mkdir(parents=True, exist_ok=True)
-    build()
+    episode, merge = parse_args(sys.argv[1:])
+    if episode == "help":
+        main()
+        return
+    manifest_path, assets_dir, out_dir = episode_paths(episode)
+    if not manifest_path.exists():
+        raise FileNotFoundError(f"Manifest not found: {manifest_path}")
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    if out_dir:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    build(manifest_path, assets_dir, out_dir, merge)
 
 
 if __name__ == "__main__":

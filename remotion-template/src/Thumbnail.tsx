@@ -38,7 +38,7 @@ export const Thumbnail = () => {
           <div style={{ display: "inline-block", marginTop: 10, padding: "0 12px", background: brand.cyan, color: brand.obsidian, textShadow: "none" }}>{lines[1]}</div>
         </div>
       </div>
-      <div style={{ position: "absolute", left: 56, bottom: 30, color: "rgba(248,250,252,.76)", fontSize: 18, fontWeight: 800, letterSpacing: 4 }}>VIDRUSH / FORENSIC DOCUMENTARY</div>
+      <div style={{ position: "absolute", left: 56, bottom: 30, color: "rgba(248,250,252,.76)", fontSize: 18, fontWeight: 800, letterSpacing: 4 }}>FORENSIC DOCUMENTARY</div>
     </div>
   );
 };

@@ -10,15 +10,18 @@ export const KineticQuoteCard = ({
   attribution?: string;
 }) => {
   const frame = useCurrentFrame();
-  const index = quote.indexOf(keyWord);
+  // Cap kinetic text to 6 words for fast, readable punch-card readability.
+  const words = String(quote).trim().split(/\s+/);
+  const capped = words.slice(0, 6).join(" ");
+  const index = capped.indexOf(keyWord);
   const highlighted = index >= 0 && keyWord.length > 0;
   const parts = highlighted
     ? [
-        quote.slice(0, index),
-        quote.slice(index, index + keyWord.length),
-        quote.slice(index + keyWord.length),
+        capped.slice(0, index),
+        capped.slice(index, index + keyWord.length),
+        capped.slice(index + keyWord.length),
       ]
-    : [quote];
+    : [capped];
   const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
   const translateY = interpolate(frame, [0, 20], [54, 0], clamp);
   const opacity = interpolate(frame, [0, 14], [0, 1], clamp);

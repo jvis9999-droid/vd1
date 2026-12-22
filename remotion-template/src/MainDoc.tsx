@@ -22,6 +22,7 @@ import { ThesisStatementCard } from "./components/ThesisStatementCard";
 import { ActorNodeBoard } from "./components/ActorNodeBoard";
 import { SplitChecklistPanel } from "./components/SplitChecklistPanel";
 import { TelemetryCurveAndGauge } from "./components/TelemetryCurveAndGauge";
+import { QrCard } from "./components/QrCard";
 
 const STAGE_WIDTH = 1920;
 const STAGE_HEIGHT = 1080;
@@ -134,6 +135,7 @@ const SceneBody = ({ scene, index, durationInFrames, captionsEnabled }: { scene:
       {!isFullscreenGraphic && !scene.hide_header ? <SceneHeader title={scene.title} subtitle={scene.subtitle} /> : null}
       {captionsEnabled ? <BottomCaption text={scene.sentence || scene.subtitle || scene.title} durationInFrames={durationInFrames} /> : null}
       <SourceTag source={scene.media_source} />
+      {scene.qrCta ? <QrCard headline={scene.qrHeadline || "SCAN TO DOWNLOAD THE FREE AUDIT"} subhead={scene.qrSubhead || "Pay-what-you-want U.S. homeowner policy exclusion audit"} url={scene.qrUrl || "gumroad.com/l/sinking-assets-policy-audit"} /> : null}
     </div>
   );
 };

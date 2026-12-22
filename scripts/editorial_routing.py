@@ -146,6 +146,9 @@ LOCATION_PHRASES = (
 )
 
 # Abstract narration ideas that must never reach a stock search API.
+ABSTRACT_QUERY_PHRASES = {
+    "red tag", "red tags", "legal trap", "insurance trap", "master plan",
+}
 ABSTRACT_QUERY_TERMS = {
     "uncertainty", "policy", "demand", "sentiment", "risk", "collapse",
     "strategy", "corruption", "ownership", "capital", "economy", "market",
@@ -154,6 +157,9 @@ ABSTRACT_QUERY_TERMS = {
     "backlash", "flight", "confidence", "momentum", "speculation",
     "geo-politics", "geopolitics", "imbalance", "consequence", "consequences",
     "aftermath", "tension", "tensions", "sinking", "ghost",
+    # Narration labels that are editorial framing, never filmable subjects.
+    "red tags", "legal trap", "insurance trap", "master plan", "verified",
+    "attributed", "analysis", "policy audit",
 }
 CONCRETE_QUERY_TOKENS = {
     "building", "buildings", "tower", "towers", "apartment", "apartments",
@@ -280,8 +286,12 @@ def derive_concrete_query(scene):
 def is_abstract_query(query):
     """True when a query is a narration idea rather than a filmable subject."""
     raw = str(query or "").strip()
+    lower = raw.lower()
     tokens = _tokens(raw)
     if len(tokens) < 2:
+        return True
+    # Banned editorial framing phrases are never filmable subjects.
+    if any(phrase in lower for phrase in ABSTRACT_QUERY_PHRASES):
         return True
     concrete = tokens & CONCRETE_QUERY_TOKENS
     abstract = tokens & ABSTRACT_QUERY_TERMS

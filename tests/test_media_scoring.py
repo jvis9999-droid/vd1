@@ -109,6 +109,13 @@ class TopicTrapTests(unittest.TestCase):
     def test_watermarked_domain_rejected(self):
         self.assertIsNone(score(candidate(url="https://www.shutterstock.com/x.mp4")))
 
+    def test_reject_tag_tokens_rejected(self):
+        for tag in ("flower", "animal", "deer", "tank", "skyscraper", "city"):
+            self.assertIsNone(
+                score(candidate(title=f"{tag} photography", metadata=tag)),
+                f"tag {tag} should be rejected",
+            )
+
 
 class DedupeTests(unittest.TestCase):
     def test_repeated_asset_id_rejected(self):
@@ -140,7 +147,9 @@ class DedupeTests(unittest.TestCase):
 class RankingTests(unittest.TestCase):
     def test_relevant_location_clip_outranks_generic_skyline(self):
         relevant = candidate(title="johor coastline reclamation aerial", metadata="malaysia forest city")
-        generic = candidate(title="generic city skyline at dusk", metadata="urban buildings")
+        generic = candidate(title="generic coastal view", metadata="ocean view")
+        self.assertIsNotNone(score(relevant))
+        self.assertIsNone(score(candidate(title="generic city skyline at dusk")))
         self.assertGreater(score(relevant), score(generic))
 
     def test_video_preferred_for_broll_scene(self):
@@ -189,8 +198,8 @@ class CountryAnchorTests(unittest.TestCase):
 
 
 class ConstantsTests(unittest.TestCase):
-    def test_candidate_volume_is_eight(self):
-        self.assertEqual(cp.CANDIDATES_PER_QUERY, 8)
+    def test_candidate_volume_is_five(self):
+        self.assertEqual(cp.CANDIDATES_PER_QUERY, 5)
 
     def test_hd_thresholds(self):
         self.assertEqual(cp.MIN_HD_WIDTH, 1280)

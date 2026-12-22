@@ -3,11 +3,11 @@ import { brand, clamp } from "../theme";
 
 export const PunchInStatCounter = ({
   fromValue = 0,
-  toValue = 100,
+  toValue = 0,
   prefix = "",
   suffix = "",
   decimals = 0,
-  label = "VERIFIED FIGURE",
+  label = "",
   position = "top-right",
 }: {
   fromValue?: number;

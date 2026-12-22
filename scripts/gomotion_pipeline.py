@@ -746,7 +746,7 @@ def fetch_gomotion_media(scenes):
         if scene.get("component") in FULLSCREEN_GRAPHICS or scene.get("media_type") == "graphic":
             scene["media"] = ""
             scene["media_type"] = "graphic"
-            scene["media_source"] = "GOMOTION STUDIO / ORIGINAL VECTOR"
+            scene["media_source"] = "ORIGINAL VECTOR / STUDIO"
             continue
 
         requested_video = scene.get("media_kind") == "video" or scene.get("media_type") in ("video", "broll")

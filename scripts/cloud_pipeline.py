@@ -121,6 +121,23 @@ def scenes_already_structured(scenes):
     )
 
 
+def has_curated_media_queries(scenes):
+    """True when every real-media scene already carries a curated media_query.
+
+    When the manifest has been hand-curated with camera-literal media_query
+    values, the Gemini scene-director pass must be skipped so it cannot
+    overwrite or abstract those queries.
+    """
+    if not scenes:
+        return False
+    for scene in scenes:
+        if scene.get("component") in FULLSCREEN_GRAPHICS or scene.get("media_type") == "graphic":
+            continue
+        if not str(scene.get("media_query") or "").strip():
+            return False
+    return True
+
+
 def gemini_call(model, contents, response_mime_type=None, api_keys=None):
     keys = api_keys or gemini_api_keys()
     if not keys:
@@ -1458,7 +1475,12 @@ def prepare(api_keys=None):
     # Guard against empty scenes array (crash-proof).
     if not scenes:
         raise RuntimeError("project/manifest.json has no scenes; refusing to create a blank render")
-    if api_keys and not scenes_already_structured(scenes) and manifest.get("engine_version") != "gomotion-2":
+    if (
+        api_keys
+        and not scenes_already_structured(scenes)
+        and not has_curated_media_queries(scenes)
+        and manifest.get("engine_version") != "gomotion-2"
+    ):
         log("Running Cloud Scene Director pass (gemini-2.5-flash)")
         try:
             refined = refine_scenes_with_gemini(manifest, api_keys)
@@ -1471,7 +1493,12 @@ def prepare(api_keys=None):
             traceback.print_exc()
             scenes = manifest.get("scenes", [])
     else:
-        reason = "no Gemini API key configured" if not api_keys else "scenes already structured"
+        if not api_keys:
+            reason = "no Gemini API key configured"
+        elif has_curated_media_queries(scenes):
+            reason = "curated media_query values present (director pass disabled)"
+        else:
+            reason = "scenes already structured"
         log(f"Skipping Gemini director pass ({reason}); using local project/manifest.json scenes")
 
     # Normalize editorial metadata, then enforce the master-template contract.

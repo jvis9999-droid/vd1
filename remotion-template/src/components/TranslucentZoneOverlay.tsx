@@ -2,8 +2,8 @@ import { interpolate, useCurrentFrame } from "remotion";
 import { brand, clamp } from "../theme";
 
 export const TranslucentZoneOverlay = ({
-  label = "DESIGNATED ZONE",
-  detail = "SITE BOUNDARY",
+  label = "ZONE",
+  detail = "",
   x = 49,
   y = 25,
   width = 39,
@@ -47,7 +47,7 @@ export const TranslucentZoneOverlay = ({
         opacity,
       }}>
         <div style={{ fontSize: 32, fontWeight: 900, letterSpacing: 2, textTransform: "uppercase" }}>{label}</div>
-        <div style={{ marginTop: 5, color: "#475569", fontSize: 22, fontWeight: 800, letterSpacing: 2, textTransform: "uppercase" }}>{detail}</div>
+        {detail ? <div style={{ marginTop: 5, color: "#475569", fontSize: 22, fontWeight: 800, letterSpacing: 2, textTransform: "uppercase" }}>{detail}</div> : null}
       </div>
     </div>
   );

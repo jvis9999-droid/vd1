@@ -36,7 +36,7 @@ export const ThesisStatementCard = ({
             </span>
           ))}
         </div>
-        <div style={{ marginTop: 58, color: brand.muted, fontSize: 25, fontWeight: 800, letterSpacing: 4 }}>VIDRUSH / GOMOTION — EVIDENCE LED</div>
+        <div style={{ marginTop: 58, color: brand.muted, fontSize: 25, fontWeight: 800, letterSpacing: 4 }}>EVIDENCE LED</div>
       </div>
     </div>
   );

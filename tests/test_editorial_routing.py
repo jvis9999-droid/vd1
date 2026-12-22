@@ -122,6 +122,18 @@ class QueryContractTests(unittest.TestCase):
         query, _, _ = er.ensure_query_contract(scene)
         self.assertEqual(query, "coastal reclamation dredger")
 
+    def test_banned_editorial_phrases_are_abstract(self):
+        for phrase in ("red tag", "red tags", "legal trap", "insurance trap",
+                       "master plan", "verified", "attributed", "analysis"):
+            self.assertTrue(er.is_abstract_query(phrase), phrase)
+        scene = beat("Inspectors posted notices on oceanfront properties.",
+                     media_query="legal trap")
+        query, fallbacks, changed = er.ensure_query_contract(scene)
+        self.assertTrue(changed)
+        self.assertFalse(er.is_abstract_query(query))
+        self.assertGreaterEqual(len(fallbacks), 2)
+        self.assertLessEqual(len(fallbacks), 3)
+
 
 class RoutingSnapshot(object):
     """Build a routing-clean manifest snapshot for invariant tests."""

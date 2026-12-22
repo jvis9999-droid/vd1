@@ -11,7 +11,7 @@ const imageSrc = (image?: string) => {
 
 export const ActorNodeBoard = ({
   actors = [
-    { name: "DEVELOPER", role: "MASTER PLAN" },
+    { name: "DEVELOPER", role: "LAND OWNER" },
     { name: "INVESTORS", role: "CAPITAL" },
     { name: "RESIDENTS", role: "OCCUPANCY" },
   ],
