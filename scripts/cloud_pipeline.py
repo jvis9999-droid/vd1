@@ -1454,6 +1454,38 @@ def validate_editorial_pacing(scenes):
     )
 
 
+def ensure_qr_code():
+    """Generate public/assets/qr_code.png for the QrCard lead-magnet overlay.
+
+    Installs the qrcode package if missing (cloud runner may not have it) and
+    delegates to scripts/generate_qr.py which writes the PNG with
+    ERROR_CORRECT_H so it scans even when scaled down on a video frame.
+    """
+    try:
+        import qrcode  # noqa: F401
+    except ImportError:
+        log("qrcode package missing; installing via pip")
+        subprocess.run(
+            [sys.executable, "-m", "pip", "install", "qrcode[pil]", "-q"],
+            check=True,
+            capture_output=True,
+        )
+    gen_qr = ROOT / "scripts" / "generate_qr.py"
+    res = subprocess.run(
+        [sys.executable, str(gen_qr)],
+        capture_output=True, text=True,
+    )
+    if res.stdout:
+        print(res.stdout, end="")
+    if res.returncode != 0:
+        print(res.stderr, end="")
+        raise RuntimeError(f"generate_qr.py failed (exit {res.returncode})")
+    qr_png = ASSETS / "qr_code.png"
+    if not qr_png.exists():
+        raise RuntimeError(f"generate_qr.py did not produce {qr_png}")
+    log(f"Generated lead-magnet QR code: {qr_png}")
+
+
 def prepare(api_keys=None):
     """Build synced_manifest.json.
 
@@ -1465,6 +1497,12 @@ def prepare(api_keys=None):
     api_keys = api_keys or gemini_api_keys()
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
     ASSETS.mkdir(parents=True, exist_ok=True)
+
+    # Generate the lead-magnet QR code PNG (public/assets/qr_code.png) so the
+    # QrCard component (qrCta: true scenes) can load it via staticFile(). It is
+    # excluded from git (public/assets/ is gitignored) so it must be produced
+    # in the Prepare job and bundled into public/ for the render workers.
+    ensure_qr_code()
 
     manifest = json.loads(MANIFEST.read_text())
 
