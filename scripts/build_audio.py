@@ -108,7 +108,12 @@ def narration_text(text):
     return text
 
 
-TTS_PRONUNCIATION_MAP = {
+TTS_PRONUNCIATION_MAP = {    "movie screens": "mov-ee screens",
+    "Beeny-shell": "Bay-nee shell",
+    "Lechuza": "Leh-choo-za",
+    "Le-choo-za": "Leh-choo-za",
+    "movie screens": "mov-ee screens",
+
     "ghost": "gohst",
     "instant": "in-stunt",
     "Forest City": "Forest City",

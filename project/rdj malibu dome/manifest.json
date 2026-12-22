@@ -1,7 +1,7 @@
 {
   "render_mode": "draft",
   "audio_engine": "edge-tts",
-  "tts_voice": "en-US-AndrewMultilingualNeural",
+  "tts_voice": "en-US-BrianMultilingualNeural",
   "tts_rate": "+0%",
   "tts_pitch": "+0Hz",
   "engine_version": "gomotion-2",
@@ -21,18 +21,20 @@
       "id": "scene-1",
       "component": "ThesisStatementCard",
       "durationInFrames": 510,
-      "media_type": "graphic",
+      "media_type": "photo",
       "sentence": "Right as Robert Downey Jr. steps onto movie screens this weekend as Doctor Doom in Avengers Doomsday, a real-life concrete dome sits on his seven-acre Malibu estate. It highlights a harsh coastal reality that just locked dozens of his neighbors out of their own homes.",
       "title": "DOMESDAY TRAP",
       "transition": "snap",
       "bottom_caption": false,
-      "media": "",
-      "media_source": "ORIGINAL VECTOR / STUDIO",
+      "media": "custom_media/rdj.jpg",
+      "media_source": "CUSTOM MEDIA / EPISODE ARCHIVE",
       "audioFile": "project\\rdj malibu dome\\out\\scene-1.mp3",
       "startFrame": 0,
-      "tts_rate": "+3%",
+      "tts_rate": "+0%",
       "tts_pitch": "+0Hz",
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-1.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-1.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural",
+      "media_kind": "image"
     },
     {
       "id": "scene-2",
@@ -55,7 +57,8 @@
         "california coast building",
         "modern cliff building"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-2.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-2.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-3",
@@ -78,7 +81,8 @@
         "malibu coastline seawall",
         "ocean waves shore"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-3.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-3.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-4",
@@ -105,7 +109,8 @@
         "street collapsed ocean",
         "road crater california"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-4.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-4.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-5",
@@ -132,7 +137,8 @@
         "california coastline aerial",
         "evacuation street"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-5.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-5.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-6",
@@ -159,11 +165,12 @@
         "california luxury beach",
         "california coastline aerial"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-6.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-6.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-7",
-      "component": "SplitChecklistPanel",
+      "component": "TranslucentZoneOverlay",
       "durationInFrames": 447,
       "media_type": "broll",
       "sentence": "For weeks afterward, residents were locked out under mandatory evacuation orders, the homeowners association was left responsible for fixing its private street, and standard homeowners policies typically exclude coastal erosion and earth movement.",
@@ -182,7 +189,8 @@
         "gated community street",
         "homeowners association street"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-7.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-7.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-8",
@@ -206,58 +214,51 @@
       "lng": -118.7798,
       "distance": "SEVEN-ACRE HILLTOP ABOVE ZUMA BEACH",
       "relationship": "HILLTOP \u00b7 OCEAN CLIFFS",
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-8.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-8.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-9",
       "component": "PunchInStatCounter",
       "durationInFrames": 395,
-      "media_type": "broll",
+      "media_type": "photo",
       "sentence": "Back in two-thousand-nine, at the height of his Iron Man fame, Robert Downey Jr. and his wife Susan bought a seven-acre former horse ranch tucked into the Point Dume area of Malibu for thirteen-point-four million dollars.",
       "title": "THIRTEEN-POINT-FOUR M",
       "transition": "dissolve",
       "bottom_caption": false,
-      "media": "",
-      "media_source": "PENDING FETCH",
+      "media": "custom_media/point_dume.jpg",
+      "media_source": "CUSTOM MEDIA / EPISODE ARCHIVE",
       "audioFile": "project\\rdj malibu dome\\out\\scene-9.mp3",
       "startFrame": 3048,
       "tts_rate": "+0%",
       "tts_pitch": "+0Hz",
-      "media_kind": "video",
+      "media_kind": "image",
       "toValue": 13.4,
       "prefix": "$",
       "suffix": "M",
       "decimals": 1,
       "label": "PURCHASE PRICE",
-      "media_query": "ranch house building",
-      "fallback_queries": [
-        "malibu coast property",
-        "california coastline aerial"
-      ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-9.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-9.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-10",
       "component": "TranslucentZoneOverlay",
       "durationInFrames": 462,
-      "media_type": "broll",
+      "media_type": "photo",
       "sentence": "Later, around twenty-thirteen, they teamed up with architect Nicol\u00f2 Bini to add a futuristic guest residence on the grounds\u2014a six-thousand-five-hundred-square-foot curved concrete dome they call the Clubhouse, built using an unusual method called a Beeny-shell.",
       "title": "THE CLUBHOUSE",
       "transition": "wipe",
       "bottom_caption": false,
-      "media": "",
-      "media_source": "PENDING FETCH",
+      "media": "custom_media/binishell_dome.jpg",
+      "media_source": "CUSTOM MEDIA / EPISODE ARCHIVE",
       "audioFile": "project\\rdj malibu dome\\out\\scene-10.mp3",
       "startFrame": 3443,
       "tts_rate": "+0%",
       "tts_pitch": "+0Hz",
-      "media_kind": "video",
-      "media_query": "concrete dome building",
-      "fallback_queries": [
-        "curved concrete building",
-        "modern architecture building"
-      ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-10.vtt"
+      "media_kind": "image",
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-10.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-11",
@@ -280,7 +281,8 @@
         "california coastline aerial",
         "city skyline aerial"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-11.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-11.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-12",
@@ -303,7 +305,8 @@
         "california coastline aerial",
         "construction site cranes"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-12.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-12.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-13",
@@ -326,7 +329,8 @@
         "shotcrete spray construction",
         "california coastline aerial"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-13.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-13.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-14",
@@ -349,7 +353,8 @@
         "california coastline aerial",
         "construction site cranes"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-14.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-14.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-15",
@@ -372,7 +377,8 @@
         "organic architecture interior",
         "california coastline aerial"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-15.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-15.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-16",
@@ -395,7 +401,8 @@
         "organic architecture interior",
         "california coastline aerial"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-16.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-16.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-17",
@@ -418,7 +425,8 @@
         "modern home interior",
         "curved room building"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-17.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-17.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-18",
@@ -441,7 +449,8 @@
         "california coast building",
         "modern cliff building"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-18.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-18.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-19",
@@ -464,7 +473,8 @@
         "california coastline aerial",
         "california beach shore"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-19.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-19.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-20",
@@ -491,7 +501,8 @@
         "california coastline aerial",
         "california beach shore"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-20.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-20.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-21",
@@ -514,7 +525,8 @@
         "california luxury beach",
         "california coastline aerial"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-21.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-21.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-22",
@@ -537,7 +549,8 @@
         "modern cliff building",
         "california coastline aerial"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-22.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-22.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-23",
@@ -561,11 +574,12 @@
       "lng": -118.7798,
       "distance": "TWENTY-SEVEN MILES OF COASTLINE",
       "relationship": "SANTA MONICA MOUNTAINS \u00b7 PACIFIC OCEAN",
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-23.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-23.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-24",
-      "component": "SplitChecklistPanel",
+      "component": "TranslucentZoneOverlay",
       "durationInFrames": 384,
       "media_type": "broll",
       "sentence": "While Downey's dome sits safely back on a seven-acre bluff, hundreds of Malibu's most expensive homes sit right down at the edge of the surf\u2014and the ground beneath them is far more fragile than it looks.",
@@ -584,7 +598,8 @@
         "california coastline aerial",
         "city skyline aerial"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-24.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-24.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-25",
@@ -607,30 +622,27 @@
         "rocky shoreline california",
         "california coastline aerial"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-25.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-25.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-26",
       "component": "TranslucentZoneOverlay",
       "durationInFrames": 333,
-      "media_type": "broll",
+      "media_type": "photo",
       "sentence": "Much of the shore consists of soft, layered sandstone and shale tilted toward the sea, topped with loose beach sand and fill dirt held back by aging retaining walls.",
       "title": "SANDSTONE AND SHALE",
       "transition": "snap",
       "bottom_caption": false,
-      "media": "",
-      "media_source": "PENDING FETCH",
+      "media": "custom_media/coastal_erosion.jpg",
+      "media_source": "CUSTOM MEDIA / EPISODE ARCHIVE",
       "audioFile": "project\\rdj malibu dome\\out\\scene-26.mp3",
       "startFrame": 8061,
       "tts_rate": "+0%",
       "tts_pitch": "+0Hz",
-      "media_kind": "video",
-      "media_query": "erosion cliff coastline",
-      "fallback_queries": [
-        "rocky shoreline california",
-        "california coastline aerial"
-      ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-26.vtt"
+      "media_kind": "image",
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-26.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-27",
@@ -653,7 +665,8 @@
         "oceanfront construction",
         "california coastline aerial"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-27.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-27.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-28",
@@ -676,7 +689,8 @@
         "wide sandy beach",
         "gentle ocean shoreline"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-28.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-28.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-29",
@@ -699,7 +713,8 @@
         "big waves shore",
         "california coastline aerial"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-29.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-29.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-30",
@@ -722,7 +737,8 @@
         "malibu coastline seawall",
         "ocean waves shore"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-30.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-30.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-31",
@@ -745,7 +761,8 @@
         "california coastline aerial",
         "california beach shore"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-31.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-31.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-32",
@@ -768,7 +785,8 @@
         "california coastline aerial",
         "california beach shore"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-32.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-32.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-33",
@@ -795,11 +813,12 @@
         "road caved hole",
         "california coastline aerial"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-33.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-33.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-34",
-      "component": "SplitChecklistPanel",
+      "component": "TranslucentZoneOverlay",
       "durationInFrames": 253,
       "media_type": "broll",
       "sentence": "When that road caved in, it exposed a serious legal and logistical trap hidden inside Malibu's private coastal neighborhoods.",
@@ -818,11 +837,12 @@
         "california coastline aerial",
         "california beach shore"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-34.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-34.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-35",
-      "component": "SplitChecklistPanel",
+      "component": "TranslucentZoneOverlay",
       "durationInFrames": 339,
       "media_type": "broll",
       "sentence": "Because Sea Level Drive is a private gated street controlled by the homeowners association rather than the city, the association\u2014not taxpayers\u2014is responsible for repairing the road.",
@@ -841,7 +861,8 @@
         "homeowners association road",
         "california coastline aerial"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-35.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-35.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-36",
@@ -869,7 +890,8 @@
       "toLabel": "INTERIOR CANYONS",
       "centerLat": 34.05,
       "centerLng": -118.65,
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-36.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-36.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-37",
@@ -896,7 +918,8 @@
         "california coastline aerial",
         "evacuation street"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-37.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-37.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-38",
@@ -923,7 +946,8 @@
         "city repair truck",
         "california coastline aerial"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-38.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-38.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-39",
@@ -946,7 +970,8 @@
         "california coast building",
         "modern cliff building"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-39.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-39.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-40",
@@ -961,9 +986,10 @@
       "media_source": "ORIGINAL VECTOR / STUDIO",
       "audioFile": "project\\rdj malibu dome\\out\\scene-40.mp3",
       "startFrame": 12425,
-      "tts_rate": "-2%",
+      "tts_rate": "+0%",
       "tts_pitch": "+0Hz",
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-40.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-40.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-41",
@@ -986,7 +1012,8 @@
         "modern cliff building",
         "california coastline aerial"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-41.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-41.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-42",
@@ -1009,11 +1036,12 @@
         "california coastline aerial",
         "california beach shore"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-42.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-42.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-43",
-      "component": "SplitChecklistPanel",
+      "component": "TranslucentZoneOverlay",
       "durationInFrames": 224,
       "media_type": "broll",
       "sentence": "Unlike most major coastal cities in America, most of Malibu still lacks a centralized city sewer system.",
@@ -1032,7 +1060,8 @@
         "california coastline aerial",
         "california beach shore"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-43.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-43.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-44",
@@ -1055,7 +1084,8 @@
         "california coastline aerial",
         "california beach shore"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-44.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-44.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-45",
@@ -1070,9 +1100,10 @@
       "media_source": "ORIGINAL VECTOR / STUDIO",
       "audioFile": "project\\rdj malibu dome\\out\\scene-45.mp3",
       "startFrame": 13622,
-      "tts_rate": "-2%",
+      "tts_rate": "+0%",
       "tts_pitch": "+0Hz",
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-45.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-45.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-46",
@@ -1095,7 +1126,8 @@
         "california coastline aerial",
         "california beach shore"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-46.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-46.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-47",
@@ -1123,7 +1155,8 @@
         "california coastline aerial",
         "highway bridge aerial"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-47.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-47.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-48",
@@ -1147,30 +1180,27 @@
       "lng": -118.7333,
       "distance": "PALISADES FIRE BURN SCAR",
       "relationship": "MOUNTAIN WALL \u00b7 CANYON ROADS",
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-48.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-48.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-49",
       "component": "TranslucentZoneOverlay",
       "durationInFrames": 462,
-      "media_type": "broll",
+      "media_type": "photo",
       "sentence": "After the January twenty-twenty-five Palisades Fire stripped canyon hillsides bare of deep tree roots, state and city officials repeatedly warned residents of severe mudslide and debris-flow dangers whenever heavy winter rainstorms hit the burn scar.",
       "title": "PALISADES FIRE SCAR",
       "transition": "dissolve",
       "bottom_caption": false,
-      "media": "",
-      "media_source": "PENDING FETCH",
+      "media": "custom_media/wildfire_scar.jpg",
+      "media_source": "CUSTOM MEDIA / EPISODE ARCHIVE",
       "audioFile": "project\\rdj malibu dome\\out\\scene-49.mp3",
       "startFrame": 15153,
       "tts_rate": "+0%",
       "tts_pitch": "+0Hz",
-      "media_kind": "video",
-      "media_query": "burned hillside construction",
-      "fallback_queries": [
-        "california coastline aerial",
-        "california beach shore"
-      ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-49.vtt"
+      "media_kind": "image",
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-49.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-50",
@@ -1193,7 +1223,8 @@
         "california coastline aerial",
         "california beach shore"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-50.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-50.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-51",
@@ -1221,11 +1252,12 @@
       "toLabel": "INTERIOR CANYONS",
       "centerLat": 34.05,
       "centerLng": -118.65,
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-51.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-51.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-52",
-      "component": "SplitChecklistPanel",
+      "component": "TranslucentZoneOverlay",
       "durationInFrames": 475,
       "media_type": "broll",
       "sentence": "And when a road, hillside, or beachfront foundation suffers damage, homeowners run straight into a third trap hidden in the fine print of their insurance policies\u2014a trap that affects everyday homeowners across the entire United States, not just celebrities in Malibu.",
@@ -1244,11 +1276,12 @@
         "california beach house",
         "california coastline aerial"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-52.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-52.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-53",
-      "component": "SplitChecklistPanel",
+      "component": "TranslucentZoneOverlay",
       "durationInFrames": 395,
       "media_type": "broll",
       "sentence": "Most standard U.S. homeowners policies cover sudden fire and wind damage, yet completely exclude earth movement, landslides, mudslides, coastal erosion, sinkholes, and flooding from outside water.",
@@ -1267,11 +1300,12 @@
         "malibu oceanfront home",
         "california coastline aerial"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-53.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-53.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-54",
-      "component": "SplitChecklistPanel",
+      "component": "TranslucentZoneOverlay",
       "durationInFrames": 410,
       "media_type": "broll",
       "sentence": "Even when homeowners purchase separate flood or difference-in-conditions coverage, high percentage deductibles and strict payout caps often leave a massive gap between what a policy pays and what rebuilding actually costs.",
@@ -1290,28 +1324,31 @@
         "malibu beach home",
         "suburban house exterior"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-54.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-54.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-55",
       "component": "ThesisStatementCard",
       "durationInFrames": 526,
-      "media_type": "graphic",
+      "media_type": "photo",
       "sentence": "Before we look at the staggering fire-insurance bills hitting Malibu right now\u2014and remember, this video is for educational purposes only, not legal or insurance advice\u2014if you are watching on a TV or laptop, take ten seconds to scan the QR code on your screen or click the link in the description.",
       "title": "POLICY AUDIT",
       "transition": "snap",
       "bottom_caption": false,
-      "media": "",
-      "media_source": "ORIGINAL VECTOR / STUDIO",
+      "media": "custom_media/qr_audit.png",
+      "media_source": "CUSTOM MEDIA / EPISODE ARCHIVE",
       "audioFile": "project\\rdj malibu dome\\out\\scene-55.mp3",
       "startFrame": 17681,
-      "tts_rate": "+3%",
+      "tts_rate": "+0%",
       "tts_pitch": "+0Hz",
       "qrCta": true,
       "qrHeadline": "SCAN TO DOWNLOAD THE FREE AUDIT",
       "qrSubhead": "Pay-what-you-want U.S. homeowner policy exclusion audit",
       "qrUrl": "gumroad.com/l/sinking-assets-policy-audit",
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-55.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-55.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural",
+      "media_kind": "image"
     },
     {
       "id": "scene-56",
@@ -1334,11 +1371,12 @@
         "california coastline aerial",
         "suburban house exterior"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-56.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-56.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-57",
-      "component": "SplitChecklistPanel",
+      "component": "TranslucentZoneOverlay",
       "durationInFrames": 193,
       "media_type": "broll",
       "sentence": "Now look at how that fine-print exclusion problem collides with California's ongoing fire insurance crisis.",
@@ -1357,7 +1395,8 @@
         "malibu beach home",
         "oceanfront house"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-57.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-57.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-58",
@@ -1384,11 +1423,12 @@
         "california coastline aerial",
         "california beach shore"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-58.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-58.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-59",
-      "component": "SplitChecklistPanel",
+      "component": "TranslucentZoneOverlay",
       "durationInFrames": 405,
       "media_type": "broll",
       "sentence": "While state regulators rolled out reforms in late twenty-twenty-six to encourage private carriers to return to wildfire-distressed areas, tens of thousands of beach and canyon owners still cannot get standard private coverage.",
@@ -1407,7 +1447,8 @@
         "malibu coastal home",
         "suburban house exterior"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-59.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-59.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-60",
@@ -1435,7 +1476,8 @@
         "california coastline aerial",
         "california beach shore"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-60.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-60.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-61",
@@ -1458,7 +1500,8 @@
         "california coastline aerial",
         "california beach shore"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-61.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-61.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-62",
@@ -1486,11 +1529,12 @@
         "california expensive beach",
         "california coastline aerial"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-62.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-62.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-63",
-      "component": "SplitChecklistPanel",
+      "component": "TranslucentZoneOverlay",
       "durationInFrames": 345,
       "media_type": "broll",
       "sentence": "Even worse, a basic FAIR Plan policy only covers fire, smoke, and internal explosions\u2014it leaves out water damage, theft, personal liability, and earth movement.",
@@ -1509,7 +1553,8 @@
         "malibu beach home",
         "oceanfront house"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-63.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-63.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-64",
@@ -1536,7 +1581,8 @@
         "malibu luxury beach",
         "suburban house exterior"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-64.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-64.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-65",
@@ -1563,11 +1609,12 @@
         "malibu beach home",
         "oceanfront house"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-65.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-65.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-66",
-      "component": "SplitChecklistPanel",
+      "component": "TranslucentZoneOverlay",
       "durationInFrames": 145,
       "media_type": "broll",
       "sentence": "That creates a stark divide along California's most famous coastline.",
@@ -1586,11 +1633,12 @@
         "california beach house",
         "california coastline aerial"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-66.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-66.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-67",
-      "component": "SplitChecklistPanel",
+      "component": "TranslucentZoneOverlay",
       "durationInFrames": 382,
       "media_type": "broll",
       "sentence": "Ultra-wealthy buyers like Robert Downey Jr. can pay cash, engineer a custom concrete dome on seven acres set safely back from the breaking waves, and absorb unexpected infrastructure costs out of pocket.",
@@ -1609,11 +1657,12 @@
         "malibu beach home",
         "oceanfront house"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-67.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-67.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-68",
-      "component": "SplitChecklistPanel",
+      "component": "TranslucentZoneOverlay",
       "durationInFrames": 470,
       "media_type": "broll",
       "sentence": "Everyone else along the coast\u2014especially owners carrying a mortgage or sharing private cliff roads and aging seawalls\u2014faces rising carrying costs and a shrinking pool of buyers who can qualify for a bank loan or a standard insurance policy.",
@@ -1632,7 +1681,8 @@
         "california coastline aerial",
         "suburban house exterior"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-68.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-68.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-69",
@@ -1647,9 +1697,10 @@
       "media_source": "ORIGINAL VECTOR / STUDIO",
       "audioFile": "project\\rdj malibu dome\\out\\scene-69.mp3",
       "startFrame": 23376,
-      "tts_rate": "-2%",
+      "tts_rate": "+0%",
       "tts_pitch": "+0Hz",
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-69.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-69.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-70",
@@ -1664,7 +1715,7 @@
       "media_source": "PENDING FETCH",
       "audioFile": "project\\rdj malibu dome\\out\\scene-70.mp3",
       "startFrame": 23520,
-      "tts_rate": "-2%",
+      "tts_rate": "+0%",
       "tts_pitch": "+0Hz",
       "media_kind": "video",
       "media_query": "california seawall beach",
@@ -1672,11 +1723,12 @@
         "malibu coastline seawall",
         "ocean waves shore"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-70.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-70.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-71",
-      "component": "SplitChecklistPanel",
+      "component": "TranslucentZoneOverlay",
       "durationInFrames": 504,
       "media_type": "broll",
       "sentence": "If you enjoy seeing how real-world physics and fine-print loopholes test some of the most expensive real estate on earth, hit subscribe and tell me in the comments: if you had Robert Downey Jr.'s budget, would you build a concrete dome on the California coast, or take your money somewhere inland?",
@@ -1695,19 +1747,20 @@
         "malibu coastal home",
         "oceanfront house"
       ],
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-71.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-71.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural"
     },
     {
       "id": "scene-72",
       "component": "ThesisStatementCard",
       "durationInFrames": 615,
-      "media_type": "graphic",
+      "media_type": "photo",
       "sentence": "And if you want to make sure your own home equity is not exposed to hidden ground-movement, water, or payout-cap exclusions, scan the QR code on screen or use the link in the description to download our free pay-what-you-want five-minute U.S. homeowner policy exclusion audit\u2014and grab the complete workbook with word-for-word agent scripts before the next storm season arrives.",
       "title": "DOWNLOAD AUDIT",
       "transition": "snap",
       "bottom_caption": false,
-      "media": "",
-      "media_source": "ORIGINAL VECTOR / STUDIO",
+      "media": "custom_media/qr_audit.png",
+      "media_source": "CUSTOM MEDIA / EPISODE ARCHIVE",
       "audioFile": "project\\rdj malibu dome\\out\\scene-72.mp3",
       "startFrame": 24403,
       "tts_rate": "+0%",
@@ -1716,7 +1769,9 @@
       "qrHeadline": "SCAN TO DOWNLOAD THE FREE AUDIT",
       "qrSubhead": "Pay-what-you-want U.S. homeowner policy exclusion audit",
       "qrUrl": "gumroad.com/l/sinking-assets-policy-audit",
-      "timestampFile": "project\\rdj malibu dome\\out\\scene-72.vtt"
+      "timestampFile": "project\\rdj malibu dome\\out\\scene-72.vtt",
+      "tts_voice": "en-US-BrianMultilingualNeural",
+      "media_kind": "image"
     }
   ]
 }

@@ -217,8 +217,8 @@ def tts_audio(scene, api_key):
     return _edge_tts_pcm(text)
 
 
-def _edge_tts_pcm(text, voice="en-US-AndrewNeural"):
-    """Synthesize text to raw PCM (24000 Hz mono) via edge-tts + ffmpeg."""
+def _edge_tts_pcm(text, voice="en-US-BrianMultilingualNeural"):
+    """Synthesize text to raw PCM (48000 Hz stereo) via edge-tts + ffmpeg."""
     for source, replacement in TTS_PRONUNCIATION_MAP.items():
         text = re.sub(rf"\b{re.escape(source)}\b", replacement, text, flags=re.IGNORECASE)
     import tempfile
@@ -234,7 +234,7 @@ def _edge_tts_pcm(text, voice="en-US-AndrewNeural"):
             capture_output=True,
         )
         subprocess.run(
-            ["ffmpeg", "-y", "-i", mp3_path, "-ar", "24000", "-ac", "1", wav_path],
+            ["ffmpeg", "-y", "-i", mp3_path, "-ar", "48000", "-ac", "2", wav_path],
             check=True,
             capture_output=True,
         )
@@ -252,6 +252,28 @@ def _edge_tts_pcm(text, voice="en-US-AndrewNeural"):
             pass
     # Strip the 44-byte WAV header to yield raw PCM (matches Gemini audio/L16).
     return wav_bytes[44:] if len(wav_bytes) > 44 else wav_bytes
+
+
+def clear_old_audio_cache(episode_dir):
+    """Clear all old cached audio files from the episode's out/ directory."""
+    out_dir = Path(episode_dir) / "out"
+    if out_dir and out_dir.exists():
+        for f in out_dir.glob("*.mp3") + out_dir.glob("*.vtt"):
+            try:
+                f.unlink()
+                log(f"Cleared cached audio: {f.name}")
+            except OSError:
+                pass
+        # Also clear any scene_*.mp3/scene_*.vtt in remotion-template public/media
+        from pathlib import Path as P
+        media_dir = P(__file__).resolve().parents[1] / "remotion-template" / "public" / "media"
+        if media_dir.exists():
+            for f in media_dir.glob("scene_*.mp3") + media_dir.glob("scene_*.vtt"):
+                try:
+                    f.unlink()
+                    log(f"Cleared cached scene media: {f.name}")
+                except OSError:
+                    pass
 
 
 def pcm_to_wav(pcm, wav_path):
@@ -1497,6 +1519,23 @@ def prepare(api_keys=None):
     api_keys = api_keys or gemini_api_keys()
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
     ASSETS.mkdir(parents=True, exist_ok=True)
+
+    # Clear stale cached narration/audio so Prepare always regenerates fresh
+    # audio with the manifest's configured voice (BrianMultilingualNeural,
+    # +0% / +0Hz) instead of reusing a previous run's MP3/VTT.
+    for f in list(ASSETS.glob("*.mp3")) + list(ASSETS.glob("*.vtt")):
+        try:
+            f.unlink()
+            log(f"Cleared stale audio cache: {f.name}")
+        except OSError:
+            pass
+    if MEDIA_DIR.exists():
+        for f in list(MEDIA_DIR.glob("scene_*.mp3")) + list(MEDIA_DIR.glob("scene_*.vtt")):
+            try:
+                f.unlink()
+                log(f"Cleared stale scene media: {f.name}")
+            except OSError:
+                pass
 
     # Generate the lead-magnet QR code PNG (public/assets/qr_code.png) so the
     # QrCard component (qrCta: true scenes) can load it via staticFile(). It is
