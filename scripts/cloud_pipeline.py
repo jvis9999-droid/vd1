@@ -1579,7 +1579,7 @@ def prepare(api_keys=None):
     log("Generating audio via scripts/build_audio.py")
     build_audio = ROOT / "scripts" / "build_audio.py"
     res = subprocess.run(
-        [sys.executable, str(build_audio)],
+        [sys.executable, str(build_audio), "--no-merge"],
         capture_output=True, text=True,
     )
     if res.stdout:
