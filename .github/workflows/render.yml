@@ -275,7 +275,7 @@ jobs:
           total_frames = int(manifest.get('totalFrames') or 0)
           assert total_frames > 0, 'totalFrames is 0'
           chunk = ${{ matrix.chunk }}
-          chunks = 4
+          chunks = 2
           per = math.ceil(total_frames / chunks)
           start = chunk * per
           end = min(start + per, total_frames)
