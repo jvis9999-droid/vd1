@@ -133,7 +133,7 @@ const SceneBody = ({ scene, index, durationInFrames, captionsEnabled }: { scene:
     <div style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden" }}>
       {!isFullscreen ? <KenBurnsBG media={media} durationInFrames={durationInFrames} /> : null}
       <Component {...scene} durationInFrames={durationInFrames} />
-      <SceneHeader title={scene.title} subtitle={scene.subtitle} />
+      {!isFullscreen ? <SceneHeader title={scene.title} subtitle={scene.subtitle} /> : null}
       <SourceTag source={scene.media_source} />
       {captionsEnabled && !isFullscreen ? <BottomCaption text={sentence} durationInFrames={durationInFrames} /> : null}
     </div>

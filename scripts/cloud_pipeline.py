@@ -1519,12 +1519,15 @@ def prepare(api_keys=None):
     
     src_custom = Path("project/rdj malibu dome/custom_media")
     dst_custom = Path("remotion-template/public/custom_media")
+    dst_public_custom = Path("public/custom_media")
     if src_custom.exists():
         dst_custom.mkdir(parents=True, exist_ok=True)
+        dst_public_custom.mkdir(parents=True, exist_ok=True)
         for f in src_custom.glob("*"):
             if f.is_file():
                 shutil.copy2(f, dst_custom / f.name)
-        print(f"Synced {src_custom} -> {dst_custom}")
+                shutil.copy2(f, dst_public_custom / f.name)
+        print(f"Synced {src_custom} -> {dst_custom} and {dst_public_custom}")
 
     """Build synced_manifest.json.
 

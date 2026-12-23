@@ -142,10 +142,11 @@ jobs:
 
       - name: Stage synced manifest, generated scene data, and media
         run: |
-          mkdir -p public/_meta public/media
+          mkdir -p public/_meta public/media public/custom_media
           cp build/synced_manifest.json public/_meta/synced_manifest.json
           cp remotion-template/src/manifest-data.ts public/_meta/manifest-data.ts
-          cp -r remotion-template/public/media/. public/media/
+          cp -r remotion-template/public/media/. public/media/ 2>/dev/null || true
+          cp -r remotion-template/public/custom_media/. public/custom_media/ 2>/dev/null || true
           test -s public/_meta/manifest-data.ts
 
       - name: Upload prepared bundle (public/ with synced manifest + media + assets)
@@ -259,9 +260,10 @@ jobs:
 
       - name: Copy static assets and fetched media into Remotion public/
         run: |
-          mkdir -p remotion-template/public/assets remotion-template/public/media
-          cp -r public/assets/. remotion-template/public/assets/
-          cp -r public/media/. remotion-template/public/media/
+          mkdir -p remotion-template/public/assets remotion-template/public/media remotion-template/public/custom_media
+          cp -r public/assets/. remotion-template/public/assets/ 2>/dev/null || true
+          cp -r public/media/. remotion-template/public/media/ 2>/dev/null || true
+          cp -r public/custom_media/. remotion-template/public/custom_media/ 2>/dev/null || true
 
       - name: Verify non-empty scene data and local media before rendering
         shell: bash
@@ -414,24 +416,24 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: chunk-0
-          path: build/chunks
+          path: build/chunks/0
       - name: Download render chunk 1
         uses: actions/download-artifact@v4
         with:
           name: chunk-1
-          path: build/chunks
+          path: build/chunks/1
       - name: List downloaded chunks
         run: |
           mkdir -p build/chunks
-          find build/chunks -name 'chunk_*.mp4' 2>/dev/null | sort -V || echo "WARN: no chunk files found"
+          find build/chunks -name '*.mp4' 2>/dev/null | sort -V || echo "WARN: no chunk files found"
 
       - name: Stitch chunks into final video
         run: |
           mkdir -p output
           WORK="$(pwd)/build/chunks"
           > build/chunks.txt
-          # Dynamically concatenate whatever chunk_*.mp4 files were downloaded (sorted by version)
-          for f in $(find "$WORK" -name 'chunk_*.mp4' 2>/dev/null | sort -V); do
+          # Dynamically concatenate all chunk mp4 files (sorted by version)
+          for f in $(find "$WORK" -name '*.mp4' 2>/dev/null | sort -V); do
             echo "file '$f'" >> build/chunks.txt
           done
           cat build/chunks.txt

@@ -1,19 +1,33 @@
-import { Video, Img, interpolate, useCurrentFrame, spring } from "remotion";
+import { Video, Img, interpolate, useCurrentFrame, staticFile } from "remotion";
+
+const mediaSrc = (media?: string) => {
+  if (!media) return "";
+  const normalized = media.replace(/\\/g, "/").replace(/^public\//, "");
+  return /^(https?:|data:|blob:)/.test(normalized) ? normalized : staticFile(normalized);
+};
 
 export const AnnotatedBrollFrame = ({
   media = "",
-  headline = "Headline",
-  detail = "Detail",
+  headline = "",
+  detail = "",
+  title = "",
+  subtitle = "",
 }: {
   media?: string;
   headline?: string;
   detail?: string;
+  title?: string;
+  subtitle?: string;
 }) => {
   const frame = useCurrentFrame();
   const isVideo = /\.(mp4|webm|ogg)$/i.test(media);
   const zoom = interpolate(frame, [0, 90], [1, 1.05]);
   const opacity = interpolate(frame, [0, 15, 90], [0, 1, 1]);
   const transform = `scale(${zoom})`;
+  const src = mediaSrc(media);
+
+  const displayHeadline = headline || title || "MALIBU ESTATE";
+  const displayDetail = detail || subtitle || "";
 
   return (
     <div
@@ -28,14 +42,14 @@ export const AnnotatedBrollFrame = ({
     >
       {isVideo ? (
         <Video
-          src={media}
+          src={src}
           muted
           loop
           style={{ width: "100%", height: "100%", objectFit: "cover", opacity }}
         />
       ) : (
         <Img
-          src={media}
+          src={src}
           style={{
             width: "100%",
             height: "100%",
@@ -60,35 +74,39 @@ export const AnnotatedBrollFrame = ({
           height: "100%",
         }}
       >
-        <div
-          style={{
-            display: "inline-block",
-            background: "#FACC15",
-            color: "#0D0F12",
-            padding: "6px 16px",
-            borderRadius: 4,
-            fontSize: 20,
-            fontWeight: "bold",
-            textTransform: "uppercase",
-            letterSpacing: 1,
-            marginBottom: 24,
-            alignSelf: "flex-start",
-          }}
-        >
-          {headline.toUpperCase()}
-        </div>
-        <div
-          style={{
-            fontSize: 36,
-            fontWeight: "bold",
-            color: "#FACC15",
-            lineHeight: 1.25,
-            maxWidth: 1400,
-            textShadow: "0 2px 4px rgba(0,0,0,0.5)",
-          }}
-        >
-          {detail}
-        </div>
+        {displayHeadline ? (
+          <div
+            style={{
+              display: "inline-block",
+              background: "#FACC15",
+              color: "#0D0F12",
+              padding: "6px 16px",
+              borderRadius: 4,
+              fontSize: 20,
+              fontWeight: "bold",
+              textTransform: "uppercase",
+              letterSpacing: 1,
+              marginBottom: 24,
+              alignSelf: "flex-start",
+            }}
+          >
+            {displayHeadline.toUpperCase()}
+          </div>
+        ) : null}
+        {displayDetail ? (
+          <div
+            style={{
+              fontSize: 36,
+              fontWeight: "bold",
+              color: "#FACC15",
+              lineHeight: 1.25,
+              maxWidth: 1400,
+              textShadow: "0 2px 4px rgba(0,0,0,0.5)",
+            }}
+          >
+            {displayDetail}
+          </div>
+        ) : null}
       </div>
     </div>
   );
