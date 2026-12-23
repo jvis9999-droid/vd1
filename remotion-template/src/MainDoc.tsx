@@ -23,6 +23,7 @@ import { ActorNodeBoard } from "./components/ActorNodeBoard";
 import { SplitChecklistPanel } from "./components/SplitChecklistPanel";
 import { TelemetryCurveAndGauge } from "./components/TelemetryCurveAndGauge";
 import { QrCard } from "./components/QrCard";
+import { InfographicBoard } from "./components/InfographicBoard";
 
 const STAGE_WIDTH = 1920;
 const STAGE_HEIGHT = 1080;
@@ -39,6 +40,8 @@ const components: Record<string, React.FC<any>> = {
   ActorNodeBoard,
   SplitChecklistPanel,
   TelemetryCurveAndGauge,
+  QrCard,
+  InfographicBoard,
 };
 const FULLSCREEN_GRAPHICS = new Set([
   "SilhouetteTerritoryMap",
@@ -49,6 +52,8 @@ const FULLSCREEN_GRAPHICS = new Set([
   "InteractiveMapPin",
   "AnimatedBarChart",
   "LegalDocHighlight",
+  "InfographicBoard",
+  "QrCard",
 ]);
 const TRANSITION_PATTERN = ["snap", "snap", "dissolve", "snap", "snap", "wipe", "snap", "snap", "dissolve", "snap"];
 const FALLBACK_SCENES = [{
@@ -118,55 +123,41 @@ const BottomCaption = ({ text, durationInFrames }: { text?: string; durationInFr
 };
 
 const SceneBody = ({ scene, index, durationInFrames, captionsEnabled }: { scene: any; index: number; durationInFrames: number; captionsEnabled: boolean }) => {
-  const frame = useCurrentFrame();
-  const Comp = components[scene.component] || ThesisStatementCard;
-  const transition = scene.transition || TRANSITION_PATTERN[index % TRANSITION_PATTERN.length];
-  const opacity = transition === "snap" ? 1 : interpolate(frame, [0, 8], [0, 1], clamp);
-  const wipe = interpolate(frame, [0, 10], [100, 0], clamp);
-  const translateX = transition === "wipe" ? interpolate(frame, [0, 10], [80, 0], clamp) : 0;
-  const isFullscreenGraphic = FULLSCREEN_GRAPHICS.has(scene.component) || scene.media_type === "graphic";
+  const compName = scene.component || "KineticQuoteCard";
+  const Component = components[compName] || KineticQuoteCard;
+  const isFullscreen = FULLSCREEN_GRAPHICS.has(compName);
+  const media = scene.media;
+  const sentence = scene.sentence || scene.narration || scene.text || "";
 
   return (
-    <div style={{ position: "absolute", inset: 0, overflow: "hidden", background: brand.obsidian, opacity, transform: `translateX(${translateX}px)`, clipPath: transition === "wipe" ? `inset(0 ${wipe}% 0 0)` : "inset(0)" }}>
-      {!isFullscreenGraphic ? <KenBurnsBG media={scene.media} durationInFrames={durationInFrames} /> : null}
-      <div style={{ position: "absolute", inset: 0, zIndex: 10 }}>
-        <Comp {...scene} sentence={scene.sentence_highlight || scene.sentence} text={scene.text || scene.sentence} quote={scene.quote || scene.sentence || scene.title} />
-      </div>
-      {!isFullscreenGraphic && !scene.hide_header ? <SceneHeader title={scene.title} subtitle={scene.subtitle} /> : null}
-      {captionsEnabled ? <BottomCaption text={scene.sentence || scene.subtitle || scene.title} durationInFrames={durationInFrames} /> : null}
+    <div style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden" }}>
+      {!isFullscreen ? <KenBurnsBG media={media} durationInFrames={durationInFrames} /> : null}
+      <Component {...scene} durationInFrames={durationInFrames} />
+      <SceneHeader title={scene.title} subtitle={scene.subtitle} />
       <SourceTag source={scene.media_source} />
-      {scene.qrCta ? <QrCard headline={scene.qrHeadline || "SCAN TO DOWNLOAD THE FREE AUDIT"} subhead={scene.qrSubhead || "Pay-what-you-want U.S. homeowner policy exclusion audit"} url={scene.qrUrl || "gumroad.com/l/sinking-assets-policy-audit"} /> : null}
+      {captionsEnabled && !isFullscreen ? <BottomCaption text={sentence} durationInFrames={durationInFrames} /> : null}
     </div>
   );
 };
 
 export const MainDoc = () => {
-  const input = getInputProps() as ManifestInput;
-  const { width, height, fps } = useVideoConfig();
-  const inputScenes = Array.isArray(input.scenes) ? input.scenes.filter((scene) => scene && typeof scene === "object") : [];
-  const importedScenes = Array.isArray(generatedScenes) ? generatedScenes.filter((scene) => scene && typeof scene === "object") : [];
-  const activeScenes = inputScenes.length ? inputScenes : importedScenes.length ? importedScenes : FALLBACK_SCENES;
-  const sourceFps = Number(input.fps || generatedFps || 30);
-  const timingScale = fps / (sourceFps > 0 ? sourceFps : 30);
-  let cursor = 0;
-  const normalizedScenes = activeScenes.map((scene) => {
-    const sourceDuration = Math.max(1, Number(scene.durationInFrames) || 120);
-    const durationInFrames = Math.max(1, Math.round(sourceDuration * timingScale));
-    const requestedStart = Number(scene.startFrame);
-    const from = Number.isFinite(requestedStart) ? Math.max(0, Math.round(requestedStart * timingScale)) : cursor;
-    cursor = Math.max(cursor, from + durationInFrames);
-    return { scene, from, durationInFrames };
-  });
+  const inputProps = getInputProps() as ManifestInput;
+  const scenes = (inputProps?.scenes && inputProps.scenes.length > 0 ? inputProps.scenes : generatedScenes) || FALLBACK_SCENES;
+  const bottomCaptionsEnabled = inputProps?.bottom_captions ?? false;
 
+  let cursor = 0;
   return (
-    <div style={{ position: "relative", width, height, overflow: "hidden", background: brand.obsidian }}>
-      <div style={{ position: "absolute", top: 0, left: 0, width: STAGE_WIDTH, height: STAGE_HEIGHT, transform: `scale(${width / STAGE_WIDTH})`, transformOrigin: "top left", overflow: "hidden", background: brand.obsidian }}>
-        {normalizedScenes.map(({ scene, from, durationInFrames }, index) => (
-          <Sequence key={scene.id || `scene-${index}`} from={from} durationInFrames={durationInFrames} name={scene.title || scene.id || `Scene ${index + 1}`}>
-            <SceneBody scene={scene} index={index} durationInFrames={durationInFrames} captionsEnabled={scene.bottom_caption ?? input.bottom_captions ?? false} />
+    <div style={{ width: STAGE_WIDTH, height: STAGE_HEIGHT, backgroundColor: brand.obsidian, position: "relative", overflow: "hidden" }}>
+      {scenes.map((scene: any, i: number) => {
+        const duration = Number(scene.durationInFrames) || 90;
+        const from = cursor;
+        cursor += duration;
+        return (
+          <Sequence key={scene.id || `scene-${i}`} from={from} durationInFrames={duration}>
+            <SceneBody scene={scene} index={i} durationInFrames={duration} captionsEnabled={bottomCaptionsEnabled} />
           </Sequence>
-        ))}
-      </div>
+        );
+      })}
     </div>
   );
 };

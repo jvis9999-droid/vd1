@@ -5,11 +5,13 @@ import { brand, clamp } from "../theme";
 const MAP_WIDTH = 1920;
 const MAP_HEIGHT = 1080;
 
-// Approximate reference points for the Malibu / Santa Monica coastline (lon, lat).
-const MALIBU_COAST: [number, number] = [-118.7798, 34.0259];
-const ZUMA_BEACH: [number, number] = [-118.8341, 34.0129];
-const POINT_DUME: [number, number] = [-118.8629, 34.0008];
-const PACIFIC_COAST_HIGHWAY: [number, number] = [-118.7850, 34.0300];
+// Exact coordinates for Malibu coastline pins and polygon
+const MALIBU_POINTS = [
+  { name: "POINT DUME DOME", lon: -118.8629, lat: 34.0008, desc: "RDJ Malibu Estate" },
+  { name: "SEA LEVEL DRIVE SINKHOLE", lon: -118.7850, lat: 34.0259, desc: "Roadway Collapse" },
+  { name: "PALISADES BURN SCAR", lon: -118.6500, lat: 34.0500, desc: "Wildfire Runoff Zone" },
+  { name: "ZUMA BEACH", lon: -118.8341, lat: 34.0129, desc: "Coastal Erosion Corridor" },
+];
 
 type MapProps = {
   mode?: "beacon" | "route" | "country";
@@ -26,12 +28,14 @@ type MapProps = {
   iso3?: string;
 };
 
-// Simple mercator projection for lon/lat -> canvas pixels.
-const mercator = (lon: number, lat: number): [number, number] => {
-  const x = ((lon + 180) / 360) * MAP_WIDTH;
-  const y =
-    (MAP_HEIGHT / 2) -
-    (MAP_WIDTH * Math.log(Math.tan((Math.PI / 4) + (lat * Math.PI) / 360))) / (2 * Math.PI);
+// Canvas projection centered nicely in 1920x1080
+const project = (lon: number, lat: number): [number, number] => {
+  // Center roughly on Malibu (-118.80, 34.02)
+  const centerLon = -118.80;
+  const centerLat = 34.02;
+  const scale = 35000;
+  const x = MAP_WIDTH / 2 + (lon - centerLon) * scale;
+  const y = MAP_HEIGHT / 2 - (lat - centerLat) * scale * 1.5;
   return [x, y];
 };
 
@@ -42,54 +46,10 @@ export const SilhouetteTerritoryMap = ({
   fromLabel = "MALIBU COAST",
   toLabel = "INTERIOR CANYONS",
   distance = "",
-  relationship = "COAST \u00b7 CANYON EXIT ROUTES",
-  lat,
-  lng,
-  centerLat,
-  centerLng,
-  iso3,
+  relationship = "COAST · CANYON EXIT ROUTES",
 }: MapProps) => {
   const frame = useCurrentFrame();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-
-  const target: [number, number] = [lng ?? MALIBU_COAST[0], lat ?? MALIBU_COAST[1]];
-
-  const drawBeacon = (ctx: CanvasRenderingContext2D, p: [number, number]) => {
-    const pulse = interpolate(frame % 60, [0, 30, 60], [0.85, 1.55, 0.85], clamp);
-    ctx.beginPath();
-    ctx.arc(p[0], p[1], 32 * pulse, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(0,210,255,.25)";
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(p[0], p[1], 11, 0, Math.PI * 2);
-    ctx.fillStyle = brand.cyan;
-    ctx.fill();
-  };
-
-  const drawRouteArc = (ctx: CanvasRenderingContext2D, p1: [number, number], p2: [number, number]) => {
-    const reveal = interpolate(frame, [0, 45], [0, 1], clamp);
-    const mid: [number, number] = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2 - 150];
-    const end: [number, number] = [
-      (1 - reveal) * (1 - reveal) * p1[0] + 2 * (1 - reveal) * reveal * mid[0] + reveal * reveal * p2[0],
-      (1 - reveal) * (1 - reveal) * p1[1] + 2 * (1 - reveal) * reveal * mid[1] + reveal * reveal * p2[1],
-    ];
-    ctx.beginPath();
-    ctx.moveTo(p1[0], p1[1]);
-    ctx.quadraticCurveTo(mid[0], mid[1], end[0], end[1]);
-    ctx.strokeStyle = brand.cyan;
-    ctx.lineWidth = 8;
-    ctx.setLineDash([34, 24]);
-    ctx.lineDashOffset = -frame * 2;
-    ctx.shadowColor = brand.cyan;
-    ctx.shadowBlur = 22;
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.shadowBlur = 0;
-    ctx.beginPath();
-    ctx.arc(p2[0], p2[1], 12, 0, Math.PI * 2);
-    ctx.fillStyle = brand.cyan;
-    ctx.fill();
-  };
 
   const drawOverlay = useCallback(() => {
     const canvas = canvasRef.current;
@@ -98,58 +58,114 @@ export const SilhouetteTerritoryMap = ({
     if (!ctx) return;
     if (canvas.width !== MAP_WIDTH) canvas.width = MAP_WIDTH;
     if (canvas.height !== MAP_HEIGHT) canvas.height = MAP_HEIGHT;
+
     ctx.clearRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
 
-    // Draw dynamic coastline reference points (Malibu / Point Dume / Zuma Beach / PCH).
-    ctx.fillStyle = "#334155";
-    const points = [
-      { p: MALIBU_COAST, label: "MALIBU" },
-      { p: ZUMA_BEACH, label: "ZUMA BEACH" },
-      { p: POINT_DUME, label: "POINT DUME" },
-      { p: PACIFIC_COAST_HIGHWAY, label: "PACIFIC COAST HWY" },
+    // 1. Draw bright, thick Malibu coastline polygon / region fill
+    ctx.beginPath();
+    const coastCoords = [
+      [-118.95, 33.98],
+      [-118.90, 34.01],
+      [-118.85, 34.00],
+      [-118.80, 34.03],
+      [-118.75, 34.04],
+      [-118.70, 34.06],
+      [-118.65, 34.08],
+      [-118.60, 34.05],
+      [-118.62, 33.95],
+      [-118.85, 33.94],
     ];
-    for (const { p, label } of points) {
-      const [px, py] = mercator(p[0], p[1]);
+    coastCoords.forEach((pt, i) => {
+      const [px, py] = project(pt[0], pt[1]);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
+    ctx.fillStyle = "rgba(0, 210, 255, 0.08)";
+    ctx.fill();
+    ctx.strokeStyle = brand.cyan;
+    ctx.lineWidth = 6;
+    ctx.shadowColor = brand.cyan;
+    ctx.shadowBlur = 18;
+    ctx.stroke();
+
+    // 2. Draw glowing PCH highway line traversing the coast
+    ctx.beginPath();
+    const pchCoords = [
+      [-118.92, 33.99],
+      [-118.87, 34.005],
+      [-118.82, 34.02],
+      [-118.78, 34.03],
+      [-118.70, 34.05],
+      [-118.63, 34.065],
+    ];
+    pchCoords.forEach((pt, i) => {
+      const [px, py] = project(pt[0], pt[1]);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.strokeStyle = "#FACC15"; // Electric Yellow accent
+    ctx.lineWidth = 8;
+    ctx.shadowColor = "#FACC15";
+    ctx.shadowBlur = 24;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // 3. Draw labeled pins (POINT DUME DOME, SEA LEVEL DRIVE SINKHOLE, PALISADES BURN SCAR, etc.)
+    MALIBU_POINTS.forEach((pt, index) => {
+      const [px, py] = project(pt.lon, pt.lat);
+      
+      // Pulse animation
+      const pulse = interpolate((frame + index * 15) % 60, [0, 30, 60], [1, 1.4, 1], clamp);
+
+      // Pin circle
       ctx.beginPath();
-      ctx.arc(px, py, 6, 0, Math.PI * 2);
+      ctx.arc(px, py, 12 * pulse, 0, Math.PI * 2);
+      ctx.fillStyle = index === 0 ? "#FACC15" : brand.cyan;
+      ctx.shadowColor = index === 0 ? "#FACC15" : brand.cyan;
+      ctx.shadowBlur = 20;
       ctx.fill();
-    }
+      ctx.shadowBlur = 0;
 
-    const [cx, cy] = mercator(target[0], target[1]);
-    const p1: [number, number] = [cx, cy];
-    drawBeacon(ctx, p1);
+      // Inner dot
+      ctx.beginPath();
+      ctx.arc(px, py, 5, 0, Math.PI * 2);
+      ctx.fillStyle = brand.obsidian;
+      ctx.fill();
 
-    if (mode === "route") {
-      // Route from Malibu coast toward interior canyons.
-      const p2: [number, number] = mercator(
-        centerLng ?? -118.65,
-        centerLat ?? 34.05
-      );
-      drawRouteArc(ctx, p1, p2);
-    }
-  }, [frame, mode, centerLat, centerLng, target[0], target[1]]);
+      // Pin Label Box
+      ctx.font = "bold 22px Inter, sans-serif";
+      ctx.fillStyle = brand.white;
+      ctx.shadowColor = "rgba(0,0,0,0.9)";
+      ctx.shadowBlur = 8;
+      ctx.fillText(pt.name, px + 20, py + 8);
+
+      ctx.font = "16px Inter, sans-serif";
+      ctx.fillStyle = brand.cyan;
+      ctx.fillText(pt.desc, px + 20, py + 32);
+      ctx.shadowBlur = 0;
+    });
+
+  }, [frame]);
 
   useEffect(() => {
     drawOverlay();
   }, [drawOverlay]);
 
-  const title = mode === "route" ? `${fromLabel} → ${toLabel}` : location;
-  const subtitle = mode === "country" ? `COUNTRY SILHOUETTE / ${iso3 || "USA"}` : region;
-
   return (
     <div style={{ position: "absolute", inset: 0, overflow: "hidden", background: brand.obsidian, color: brand.white, fontFamily: brand.font }}>
       <canvas ref={canvasRef} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", zIndex: 2, pointerEvents: "none" }} />
       <div style={{ position: "absolute", top: 52, left: 76, zIndex: 20, maxWidth: 1500, paddingLeft: 20, borderLeft: `6px solid ${brand.cyan}`, textTransform: "uppercase", textShadow: "0 3px 14px rgba(0,0,0,.95)" }}>
-        <div style={{ color: brand.cyan, fontSize: 25, fontWeight: 900, letterSpacing: 4 }}>CARTOGRAPHY / {mode.toUpperCase()}</div>
-        <div style={{ marginTop: 8, fontSize: 48, fontWeight: 900 }}>{title}</div>
-        {subtitle ? <div style={{ marginTop: 6, color: brand.cyan, fontSize: 27, fontWeight: 900, letterSpacing: 3 }}>{subtitle}</div> : null}
+        <div style={{ color: brand.cyan, fontSize: 25, fontWeight: 900, letterSpacing: 4 }}>MALIBU INFRASTRUCTURE CARTOGRAPHY</div>
+        <div style={{ marginTop: 8, fontSize: 48, fontWeight: 900 }}>{location}</div>
+        <div style={{ marginTop: 6, color: "#FACC15", fontSize: 27, fontWeight: 900, letterSpacing: 3 }}>{region}</div>
         {distance ? <div style={{ marginTop: 8, fontSize: 29, fontWeight: 900 }}>{distance}</div> : null}
         {relationship ? <div style={{ marginTop: 4, color: "rgba(248,250,252,.82)", fontSize: 21, fontWeight: 800 }}>{relationship}</div> : null}
       </div>
       <div style={{ position: "absolute", zIndex: 20, left: 24, bottom: 20, color: "rgba(248,250,252,.72)", background: "rgba(11,14,20,.78)", padding: "7px 10px", fontSize: 17, fontWeight: 700 }}>
-        {mode === "country" ? "NATURAL EARTH / WORLD ATLAS" : "CARTOGRAPHY / MALIBU COASTLINE"}
+        MAPPING ENGINE / MALIBU COASTLINE & FAULT CORRIDOR
       </div>
     </div>
   );

@@ -2,7 +2,7 @@ import { interpolate, useCurrentFrame } from "remotion";
 import { brand, clamp } from "../theme";
 
 export const TranslucentZoneOverlay = ({
-  label = "ZONE",
+  label = "",
   detail = "",
   x = 49,
   y = 25,
@@ -18,37 +18,26 @@ export const TranslucentZoneOverlay = ({
 }) => {
   const frame = useCurrentFrame();
   const opacity = interpolate(frame, [0, 16], [0, 1], clamp);
-  const scale = interpolate(frame, [0, 26], [1.08, 1], clamp);
 
   return (
     <div style={{ position: "absolute", inset: 0, pointerEvents: "none", fontFamily: brand.font }}>
-      <div style={{
-        position: "absolute",
-        left: `${x}%`, top: `${y}%`, width: `${width}%`, height: `${height}%`,
-        background: "rgba(0,210,255,.17)",
-        border: `4px solid ${brand.cyan}`,
-        boxShadow: "inset 0 0 70px rgba(0,210,255,.12), 0 0 34px rgba(0,210,255,.18)",
-        opacity,
-        transform: `scale(${scale})`,
-        transformOrigin: "center",
-      }}>
-        <div style={{ position: "absolute", top: -4, left: -4, width: 54, height: 54, borderTop: `10px solid ${brand.white}`, borderLeft: `10px solid ${brand.white}` }} />
-        <div style={{ position: "absolute", right: -4, bottom: -4, width: 54, height: 54, borderRight: `10px solid ${brand.white}`, borderBottom: `10px solid ${brand.white}` }} />
-      </div>
-      <div style={{
-        position: "absolute",
-        left: `${Math.max(4, x - 2)}%`,
-        top: `${Math.min(82, y + height + 3)}%`,
-        padding: "20px 26px",
-        background: brand.white,
-        color: brand.obsidian,
-        borderLeft: `8px solid ${brand.cyan}`,
-        boxShadow: "0 12px 38px rgba(0,0,0,.45)",
-        opacity,
-      }}>
-        <div style={{ fontSize: 32, fontWeight: 900, letterSpacing: 2, textTransform: "uppercase" }}>{label}</div>
-        {detail ? <div style={{ marginTop: 5, color: "#475569", fontSize: 22, fontWeight: 800, letterSpacing: 2, textTransform: "uppercase" }}>{detail}</div> : null}
-      </div>
+      {/* Cyan ZONE box overlay removed so B-roll plays clean full-bleed; keeping only subtle caption if label is present */}
+      {label ? (
+        <div style={{
+          position: "absolute",
+          left: 40,
+          bottom: 40,
+          padding: "16px 24px",
+          background: "rgba(11, 14, 20, 0.85)",
+          color: brand.white,
+          borderLeft: `6px solid ${brand.cyan}`,
+          boxShadow: "0 12px 38px rgba(0,0,0,.45)",
+          opacity,
+        }}>
+          <div style={{ fontSize: 28, fontWeight: 900, letterSpacing: 2, textTransform: "uppercase" }}>{label}</div>
+          {detail ? <div style={{ marginTop: 4, color: brand.cyan, fontSize: 20, fontWeight: 800, letterSpacing: 2, textTransform: "uppercase" }}>{detail}</div> : null}
+        </div>
+      ) : null}
     </div>
   );
 };
