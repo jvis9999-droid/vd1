@@ -1509,6 +1509,23 @@ def ensure_qr_code():
 
 
 def prepare(api_keys=None):
+    # Sync RDJ Malibu Dome specific assets for this run
+    import shutil
+    src_manifest = Path("project/rdj malibu dome/manifest.json")
+    dst_manifest = Path("project/manifest.json")
+    if src_manifest.exists():
+        shutil.copy2(src_manifest, dst_manifest)
+        print(f"Synced {src_manifest} -> {dst_manifest}")
+    
+    src_custom = Path("project/rdj malibu dome/custom_media")
+    dst_custom = Path("remotion-template/public/custom_media")
+    if src_custom.exists():
+        dst_custom.mkdir(parents=True, exist_ok=True)
+        for f in src_custom.glob("*"):
+            if f.is_file():
+                shutil.copy2(f, dst_custom / f.name)
+        print(f"Synced {src_custom} -> {dst_custom}")
+
     """Build synced_manifest.json.
 
     Audio is delegated to scripts/build_audio.py (edge-tts default, ai-studio,
