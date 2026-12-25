@@ -13,7 +13,13 @@ export const ThesisStatementCard = ({
   eyebrow?: string;
 }) => {
   const frame = useCurrentFrame();
-  const statement = text || sentence;
+  // Auto-fit guard: long scene sentences used to render as a giant overflowing
+  // background text wall (fixed 86px uppercase overflowed the 1080p frame).
+  // Truncate to 220 chars and scale the font so the thesis always fits.
+  const MAX_CHARS = 220;
+  const raw = text || sentence;
+  const statement = raw.length > MAX_CHARS ? `${raw.slice(0, MAX_CHARS).replace(/\s+\S*$/, "")}…` : raw;
+  const fontSize = statement.length <= 90 ? 86 : statement.length <= 150 ? 64 : 48;
   const index = statement.indexOf(highlight);
   const parts = index >= 0 && highlight
     ? [statement.slice(0, index), statement.slice(index, index + highlight.length), statement.slice(index + highlight.length)]
@@ -29,7 +35,7 @@ export const ThesisStatementCard = ({
       <div style={{ position: "absolute", inset: 0, padding: "92px 120px", boxSizing: "border-box", display: "flex", flexDirection: "column", justifyContent: "center" }}>
         <div style={{ color: brand.cyan, fontSize: 27, fontWeight: 900, letterSpacing: 6, textTransform: "uppercase" }}>{eyebrow}</div>
         <div style={{ width: rule, height: 5, margin: "30px 0 48px", background: brand.cyan }} />
-        <div style={{ maxWidth: 1570, fontSize: 86, lineHeight: 1.14, fontWeight: 900, letterSpacing: -3, textTransform: "uppercase", opacity, transform: `translateY(${translateY}px)`, filter: "contrast(1.12) brightness(1.08)" }}>
+        <div style={{ maxWidth: 1570, fontSize, lineHeight: fontSize >= 64 ? 1.14 : 1.3, fontWeight: 900, letterSpacing: fontSize >= 64 ? -3 : -1.5, textTransform: "uppercase", opacity, transform: `translateY(${translateY}px)`, filter: "contrast(1.12) brightness(1.08)" }}>
           {parts.map((part, partIndex) => (
             <span key={partIndex} style={partIndex === 1 && index >= 0 ? { background: brand.cyan, color: brand.obsidian, padding: "0 16px", boxDecorationBreak: "clone" } : {}}>
               {part}
